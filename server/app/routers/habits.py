@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from src.models import Checkin, Habit, HabitType
-from src.routers.dependencies import DB, CurrentUser, PathID, date_filter, owned_habit
+from routers.dependencies import DB, CurrentUser, PathID, date_filter, owned_habit
 from src.schemas import HabitCreate, HabitRead
 
 router = APIRouter()

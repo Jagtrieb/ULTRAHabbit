@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.config import settings
 from src.models import User
-from src.routers.dependencies import AUDIENCE, DB, CurrentUser, dummy_hash, passwords, unauthorized
+from routers.dependencies import AUDIENCE, DB, CurrentUser, dummy_hash, passwords, unauthorized
 from src.schemas import UserCreate, UserRead
 
 router = APIRouter()

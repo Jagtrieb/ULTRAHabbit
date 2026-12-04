@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from src.routers import auth, checkins, habits, system
+from routers import auth, checkins, habits, system
 
 app = FastAPI(title="ULTRAHabbit API", version="0.1.0")
 app.include_router(system.router)
