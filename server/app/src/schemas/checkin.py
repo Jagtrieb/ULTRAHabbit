@@ -1,14 +1,14 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 
 class CheckinCreate(BaseModel):
     client_id: UUID
     value: int
     note: str | None = None
-    occurred_at: datetime
+    occurred_at: AwareDatetime
     local_date: date
 
 
