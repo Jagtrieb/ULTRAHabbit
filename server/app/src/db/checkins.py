@@ -6,6 +6,7 @@ from src.db.errors import SyncConflictError
 from src.db.habits import get_habit_by_id
 from src.models import Checkin, Habit
 from src.schemas.checkin import CheckinCreate
+from src.db.users import usn_step
 
 
 def create_checkin(
@@ -15,7 +16,7 @@ def create_checkin(
         return None
     values = data.model_dump()
     statement = (
-        insert(Checkin).values(habit_id=habit_id, **values)
+        insert(Checkin).values(habit_id=habit_id, usn=usn_step(db, owner_id),**values)
         .on_conflict_do_nothing(constraint="uq_checkins_client_id")
         .returning(Checkin)
     )

@@ -3,6 +3,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from src.db.errors import SyncConflictError
+from src.db.users import usn_step
 from src.models import Habit
 from src.schemas.habit import HabitCreate, HabitUpdate
 
@@ -10,7 +11,7 @@ from src.schemas.habit import HabitCreate, HabitUpdate
 def create_habit(db: Session, owner_id: int, data: HabitCreate) -> Habit:
     values = data.model_dump()
     statement = (
-        insert(Habit).values(user_id=owner_id, **values)
+        insert(Habit).values(user_id=owner_id, usn=usn_step(db, owner_id), **values)
         .on_conflict_do_nothing(constraint="uq_habits_user_client")
         .returning(Habit)
     )
@@ -38,9 +39,14 @@ def update_habit(
     db: Session, habit_id: int, data: HabitUpdate, *, owner_id: int
 ) -> Habit | None:
     habit = get_habit_by_id(db, habit_id, owner_id=owner_id)
+    changes = data.model_dump(exclude_unset=True).items()
     if habit is None:
         return None
-    for name, value in data.model_dump(exclude_unset=True).items():
+    for name, value in changes:
         setattr(habit, name, value)
+
+    if changes:
+        habit.usn = usn_step(db, owner_id)
+    
     db.flush()
     return habit
