@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.db.boards import get_board_by_id
+from src.db.errors import SyncConflictError
 from src.db.sync import (
     create_record, get_record, list_records, lock_owner, require_version,
     soft_delete_records, update_record,
@@ -52,6 +53,8 @@ def delete_board_category(
     category = get_board_category_by_id(db, category_id, owner_id=owner_id)
     if category is None:
         return None
+    if base_usn is None:
+        raise SyncConflictError("Cascade deletion requires the client sync cursor (base_usn)")
     require_version(category, expected_usn)
     tasks = list(db.scalars(
         select(Task).where(Task.category_id == category.id, Task.user_id == owner_id, Task.deleted_at.is_(None))

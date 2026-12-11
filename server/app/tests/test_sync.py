@@ -122,6 +122,12 @@ class SyncTests(unittest.TestCase):
             db.commit()
         with self.open_session() as db:
             task = tasks.get_task_by_id(db, task_id, owner_id=owner)
+            with self.assertRaisesRegex(SyncConflictError, "base_usn"):
+                boards.delete_board(db, board_id, owner_id=owner, expected_usn=1)
+            with self.assertRaisesRegex(SyncConflictError, "base_usn"):
+                board_categories.delete_board_category(
+                    db, task.category_id, owner_id=owner, expected_usn=2, base_usn=None,
+                )
             with self.assertRaises(SyncConflictError):
                 boards.delete_board(db, board_id, owner_id=owner, expected_usn=1, base_usn=4)
             with self.assertRaises(SyncConflictError):
