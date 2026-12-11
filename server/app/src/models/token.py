@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import String, func, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
-from db.base import Base
+from src.db.base import Base
 
 class Token(Base):
     __tablename__ = "tokens"
