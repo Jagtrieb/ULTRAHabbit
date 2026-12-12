@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     )
 
     database_url: str
-    jwt_secret: Annotated[SecretStr, Field(min_length=32)]
 
 
 settings = Settings()

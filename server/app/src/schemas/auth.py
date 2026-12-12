@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, AwareDatetime
 from typing import Literal
 
 class LoginRequest(BaseModel):
@@ -9,7 +9,6 @@ class LoginRequest(BaseModel):
     device_name: str = Field(default="Unknown device", min_length=1, max_length=100)
 
 class TokenResponse(BaseModel):
-    access_token: str
-    refresh_token: str
+    token: str
     token_type: Literal["bearer"] = "bearer"
-    expires_in: int  
+    expires_at: AwareDatetime  

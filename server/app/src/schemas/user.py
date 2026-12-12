@@ -24,7 +24,6 @@ class UserCreate(BaseModel):
     def check_timezone(cls, value: str) -> str:
         return validate_timezone(value)
 
-
 class UserProfile(BaseModel):
     id: int
     username: str
