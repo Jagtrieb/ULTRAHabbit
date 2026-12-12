@@ -1,0 +1,39 @@
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, field_validator
+
+from src.schemas.sync import DatabaseId, PartialUpdate, SyncRead
+
+
+def lowercase_name(value: object) -> object:
+    return value.lower() if isinstance(value, str) else value
+
+
+TagName = Annotated[str, StringConstraints(min_length=1, max_length=50), BeforeValidator(lowercase_name)]
+
+
+class TagCreate(BaseModel):
+    client_id: UUID
+    name: TagName
+
+
+class TagUpdate(PartialUpdate):
+    name: TagName | None = None
+
+    _reject_null = field_validator("name")(PartialUpdate.reject_null)
+
+
+class TagRead(SyncRead):
+    name: str
+
+
+class TaskTagCreate(BaseModel):
+    tag_id: DatabaseId
+
+
+class TaskTagRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    task_id: int
+    tag_id: int
