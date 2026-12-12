@@ -1,13 +1,9 @@
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.models import User
 from src.schemas.user import UserProfile, UserUpdate
 
-def usn_step(db: Session, user_id: int) -> int:
-    return db.execute(
-        update(User).where(User.id == user_id).values(User.usn + 1).returning(User.usn)
-    ).scalar_one()
 
 def create_user(
     db: Session, *, username: str, email: str, password_hash: str, timezone: str = "UTC"

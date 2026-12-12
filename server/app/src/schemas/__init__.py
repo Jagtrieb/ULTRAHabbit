@@ -1,17 +1,17 @@
-from src.schemas.checkin import CheckinCreate, CheckinRead
-from src.schemas.habit import HabitCreate, HabitRead
-from src.schemas.user import UserCreate, UserRead
-from src.schemas.token import TokenRead
 from src.schemas.auth import LoginRequest, TokenResponse
+from src.schemas.board import BoardCreate, BoardRead, BoardUpdate
+from src.schemas.board_category import BoardCategoryCreate, BoardCategoryRead, BoardCategoryUpdate
+from src.schemas.sync_changes import SyncChanges, SyncedTask
+from src.schemas.tag import TagCreate, TagRead, TagUpdate, TaskTagCreate, TaskTagRead
+from src.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from src.schemas.token import TokenRead
+from src.schemas.user import UserCreate, UserRead
 
 __all__ = [
-    "CheckinCreate",
-    "CheckinRead",
-    "HabitCreate",
-    "HabitRead",
-    "UserCreate",
-    "UserRead",
-    "LoginRequest",
-    "TokenResponse",
-    "TokenRead"
+    "BoardCreate", "BoardRead", "BoardUpdate",
+    "BoardCategoryCreate", "BoardCategoryRead", "BoardCategoryUpdate",
+    "SyncChanges", "SyncedTask",
+    "TagCreate", "TagRead", "TagUpdate", "TaskTagCreate", "TaskTagRead",
+    "TaskCreate", "TaskRead", "TaskUpdate",
+    "UserCreate", "UserRead", "LoginRequest", "TokenResponse", "TokenRead",
 ]
