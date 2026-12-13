@@ -1,0 +1,62 @@
+from src.routers.dependencies import DB, CurrentUser
+
+from src.db.tasks import get_task_by_id, list_tasks_by_user_id, create_task, update_task, delete_task
+from src.db.errors import SyncConflictError
+
+from fastapi import APIRouter, HTTPException, Response
+
+from src.schemas.task import TaskRead, TaskCreate, TaskUpdate
+
+router = APIRouter(prefix="/task", tags=["tasks"])
+
+@router.get("", status_code=200, response_model=list[TaskRead])
+def list_user_tasks(db: DB, user: CurrentUser):
+    tasks = list_tasks_by_user_id(db, owner_id=user.id)
+    return tasks
+
+@router.get("/{task_id}", status_code=200, response_model=TaskRead)
+def get_task(db: DB, user: CurrentUser, task_id: int):
+    task = get_task_by_id(db, task_id=task_id, owner_id=user.id)
+    if task is None:
+        raise HTTPException(404, "No such task for this user")
+    return task
+
+@router.post("", status_code=201, response_model=TaskRead)
+def create_new_task(db: DB, user: CurrentUser, body: TaskCreate, response: Response):
+    try:
+        result = create_task(db, user.id, data=body)
+        if result is None:
+            raise HTTPException(404, "No such category")
+        task, created = result
+        db.commit()
+    except SyncConflictError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    if not created:
+            response.status_code = 200
+    return task
+
+@router.patch("/{task_id}", status_code=200, response_model=TaskRead)
+def update_current_task(db: DB, user: CurrentUser, body: TaskUpdate, task_id: int, expected_usn: int):
+    try:
+        task = update_task(db, task_id, body, owner_id=user.id, expected_usn=expected_usn)
+        if task is None:
+            db.rollback()
+            raise HTTPException(404, "No such task")
+        db.commit()
+    except SyncConflictError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    return task
+
+@router.delete("/{task_id}", status_code=204)
+def delete_current_task(db: DB, user: CurrentUser, task_id: int, expected_usn: int):
+    try:
+        task = delete_task(db, task_id, owner_id=user.id, expected_usn=expected_usn)
+        if task is None:
+            db.rollback()
+            raise HTTPException(404, "No such task")
+    except SyncConflictError as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    db.commit()

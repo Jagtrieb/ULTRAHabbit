@@ -9,7 +9,7 @@ from src.schemas.board import BoardRead, BoardCreate, BoardUpdate
 
 router = APIRouter(prefix="/board", tags=["boards"])
 
-@router.get("", status_code=200, response_model=list[BoardRead] | None)
+@router.get("", status_code=200, response_model=list[BoardRead])
 def list_user_boards(db: DB, user: CurrentUser):
     boards = list_boards_by_user_id(db, owner_id=user.id)
     return boards
