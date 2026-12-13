@@ -13,7 +13,7 @@ from src.schemas.board_category import BoardCategoryCreate, BoardCategoryUpdate
 
 def create_board_category(
     db: Session, owner_id: int, data: BoardCategoryCreate
-) -> BoardCategory | None:
+) -> tuple[BoardCategory, bool] | None:
     lock_owner(db, owner_id)
     if get_board_by_id(db, data.board_id, owner_id=owner_id) is None:
         return None

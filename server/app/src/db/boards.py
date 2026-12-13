@@ -10,7 +10,7 @@ from src.models import Board, BoardCategory, Task
 from src.schemas.board import BoardCreate, BoardUpdate
 
 
-def create_board(db: Session, owner_id: int, data: BoardCreate) -> Board | None:
+def create_board(db: Session, owner_id: int, data: BoardCreate) -> tuple[Board, bool] | None:
     if not lock_owner(db, owner_id):
         return None
     return create_record(db, Board, owner_id, data.client_id, data.model_dump(exclude={"client_id"}))

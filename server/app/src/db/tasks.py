@@ -9,7 +9,7 @@ from src.models import Task
 from src.schemas.task import TaskCreate, TaskUpdate
 
 
-def create_task(db: Session, owner_id: int, data: TaskCreate) -> Task | None:
+def create_task(db: Session, owner_id: int, data: TaskCreate) -> tuple[Task, bool] | None:
     lock_owner(db, owner_id)
     if get_board_category_by_id(db, data.category_id, owner_id=owner_id) is None:
         return None

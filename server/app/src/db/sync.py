@@ -111,7 +111,7 @@ def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncC
 
 def create_record(
     db: Session, model: type[Record], owner_id: int, client_id: UUID, values: dict
-) -> Record:
+) -> tuple[Record, bool]:
     existing = db.scalar(
         select(model).where(model.user_id == owner_id, model.client_id == client_id)
         .execution_options(populate_existing=True)
@@ -120,13 +120,13 @@ def create_record(
         if existing.deleted_at is None and all(
             getattr(existing, key) == value for key, value in values.items()
         ):
-            return existing
+            return existing, False
         raise SyncConflictError(f"{model.__name__} client_id is already in use")
 
     record = model(user_id=owner_id, client_id=client_id, usn=next_usn(db, owner_id), **values)
     db.add(record)
     db.flush()
-    return record
+    return record, True
 
 
 def update_record(db: Session, record: Record, changes: dict) -> Record:

@@ -1,7 +1,7 @@
 from src.schemas.user import UserRead, UserUpdate
 from src.routers.dependencies import CurrentUser, DB
 
-from src.db.users import update_user, get_user_by_id
+from src.db.users import update_user
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.exc import IntegrityError

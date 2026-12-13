@@ -9,7 +9,7 @@ from src.models import Tag, Task, TaskTag
 from src.schemas.tag import TagCreate, TagUpdate
 
 
-def create_tag(db: Session, owner_id: int, data: TagCreate) -> Tag | None:
+def create_tag(db: Session, owner_id: int, data: TagCreate) -> tuple[Tag, bool] | None:
     if not lock_owner(db, owner_id):
         return None
     return create_record(db, Tag, owner_id, data.client_id, data.model_dump(exclude={"client_id"}))
