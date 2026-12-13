@@ -4,7 +4,6 @@ from src.db.boards import get_board_by_id, list_boards_by_user_id, create_board,
 from src.db.errors import SyncConflictError
 
 from fastapi import APIRouter, HTTPException, Response
-from sqlalchemy.exc import IntegrityError
 
 from src.schemas.board import BoardRead, BoardCreate, BoardUpdate
 
@@ -27,7 +26,7 @@ def create_new_board(db: DB, user: CurrentUser, body: BoardCreate, response: Res
     try:
         result = create_board(db, user.id, data=body)
         if result is None:
-            raise HTTPException(404, "No such board")
+            raise HTTPException(404, "No such user")
         board, created = result
         db.commit()
     except SyncConflictError as e:

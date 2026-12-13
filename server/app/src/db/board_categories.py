@@ -27,7 +27,6 @@ def get_board_category_by_id(
 ) -> BoardCategory | None:
     return get_record(db, BoardCategory, category_id, owner_id)
 
-
 def list_board_categories_by_user_id(
     db: Session, owner_id: int, *, since_usn: int | None = None
 ) -> list[BoardCategory]:

@@ -69,7 +69,6 @@ def list_records(
         statement = statement.where(model.usn > since_usn).order_by(model.usn, model.id)
     return list(db.scalars(statement.execution_options(populate_existing=True)))
 
-
 def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncChanges | None:
     """Read one account's delta and cursor. End the transaction to release the owner lock."""
     if not lock_owner(db, owner_id):

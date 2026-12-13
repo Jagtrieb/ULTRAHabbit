@@ -1,8 +1,9 @@
 from fastapi import FastAPI
 
-from src.routers import auth, users, boards
+from src.routers import auth, users, boards, categories
 
 app = FastAPI(title="Publication tracker")
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(boards.router)
+app.include_router(categories.router)
