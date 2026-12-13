@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Path
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyCookie
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
@@ -23,11 +23,7 @@ from src.db.users import get_user_by_id
 
 DB = Annotated[Session, Depends(get_db)]
 
-passwords = PasswordHash.recommended() #Убрать
-
-
-dummy_hash = passwords.hash("not-a-real-user") #Убрать
-
+cookie_scheme = APIKeyCookie(name="access_token", auto_error=False)
 
 AUDIENCE = "ultrahabbit" 
 
@@ -36,17 +32,15 @@ PathID = Annotated[int, Path(gt=0, le=2147483647)]
 
 
 def unauthorized():
-    return HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
-
-bearer = HTTPBearer(auto_error=False)
+    return cookie_scheme.make_not_authenticated_error()
 
 def current_user(
-    db: DB, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+    db: DB, access_token: Annotated[str | None, Depends(cookie_scheme)]
 ) -> User:
-    if credentials is None:
+    if access_token is None:
         raise unauthorized()
 
-    token = get_active_token(db, raw_token=credentials.credentials)
+    token = get_active_token(db, raw_token=access_token)
     if token is None:
         raise unauthorized()
     user = get_user_by_id(db, token.user_id)
