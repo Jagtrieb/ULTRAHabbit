@@ -1,6 +1,8 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response, UploadFile
+from sqlalchemy.exc import IntegrityError
 
 from src.algorithms.bst import top_by_bst
 from src.algorithms.filtering import filter_tasks
@@ -17,6 +19,7 @@ from src.db.boards import (get_board_by_id,
                            list_categories_by_board_id,
                            list_tasks_by_board_id)
 from src.db.tags import list_tags_by_user_id
+from src.db.task_import import import_tasks
 from src.db.errors import SyncConflictError
 from src.db.sync import lock_owner, build_synced_tasks, current_usn
 
@@ -25,8 +28,38 @@ from src.schemas.board_content import ContentRead
 from src.schemas.task_filter import TaskFilter
 from src.schemas.statistics import StatisticsRead
 from src.schemas.task import TaskRead
+from src.schemas.task_import import parse_tasks
+from src.schemas.sync import DatabaseId
 
 router = APIRouter(prefix="/board", tags=["boards"])
+
+
+@router.post("/{board_id}/import", status_code=201)
+def import_board_tasks(
+    db: DB, user: CurrentUser, board_id: DatabaseId, category_id: DatabaseId, file: UploadFile
+) -> dict[str, int]:
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in {".json", ".csv"}:
+        raise HTTPException(415, {"import": "Выберите файл JSON или CSV."})
+    data = file.file.read(1_000_001)
+    if len(data) > 1_000_000:
+        raise HTTPException(413, {"import": "Размер файла превышает 1 МБ."})
+    try:
+        rows = parse_tasks(data, extension, user.timezone)
+    except ValueError as exc:
+        raise HTTPException(422, {"import": str(exc)}) from exc
+
+    try:
+        count = import_tasks(db, user.id, board_id, category_id, rows)
+        if count is None:
+            db.rollback()
+            raise HTTPException(404, {"import": "На этой доске нет выбранного этапа."})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, {"import": "Не удалось сохранить задачи. Проверьте данные."}) from exc
+    return {"imported": count}
+
 
 @router.get("", status_code=200, response_model=list[BoardRead])
 def list_user_boards(db: DB, user: CurrentUser):

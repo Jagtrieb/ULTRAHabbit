@@ -1,0 +1,58 @@
+[
+  {
+    "id": 101,
+    "name": "Опубликовать интервью",
+    "description": "Собрать текст и обложку в редакторе.",
+    "priority": 3,
+    "status": false,
+    "deadline": "2027-01-21T18:00:00+03:00",
+    "tags": [
+      "интервью",
+      "публикация"
+    ],
+    "dependency_ids": [
+      102,
+      103
+    ]
+  },
+  {
+    "id": 102,
+    "name": "Согласовать текст с героем",
+    "priority": 2,
+    "status": false,
+    "deadline": "2027-01-20",
+    "tags": [
+      "интервью"
+    ],
+    "dependency_ids": [
+      104
+    ]
+  },
+  {
+    "id": 103,
+    "name": "Подобрать фотографию для обложки",
+    "priority": 1,
+    "status": true,
+    "deadline": null,
+    "tags": [
+      "дизайн"
+    ]
+  },
+  {
+    "id": 104,
+    "name": "Расшифровать запись интервью",
+    "priority": 3,
+    "status": true,
+    "deadline": "2026-12-10",
+    "tags": [
+      "интервью"
+    ]
+  },
+  {
+    "id": 105,
+    "name": "Сохранить исходники в архиве",
+    "priority": 0,
+    "status": false,
+    "deadline": null
+  }
+]

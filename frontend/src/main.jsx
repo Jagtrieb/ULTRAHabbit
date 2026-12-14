@@ -4,6 +4,7 @@ import { loadBoardData, request } from './api.js';
 import { Admin, Board } from './board.jsx';
 import { ArticleForm, Auth, Modal, Notice } from './forms.jsx';
 import { Statistics } from './statistics.jsx';
+import { TaskImport } from './TaskImport.jsx';
 import { appendSubtask, readSubtasks } from './subtasks.js';
 import './style.css';
 
@@ -223,6 +224,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
         <div className="board-heading">
           <div><h1>{view.board.name}</h1>{view.board.description && <p className="muted">{view.board.description}</p>}</div>
           <div className="actions">
+            <button disabled={busy} onClick={() => setModal({ type: 'import' })}>Импорт задач</button>
             <button disabled={busy} onClick={() => setModal({ type: 'stats' })}>Статистика</button>
             <button onClick={() => setModal({ type: 'admin' })}>Управление</button>
           </div>
@@ -244,6 +246,9 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
       selectBoard(board.id);
       setModal(null);
     }} />}
+    {modal?.type === 'import' && view &&
+      <TaskImport stages={stages} filtered={view.filtered} onClose={() => setModal(null)}
+        onImport={(body, stageId) => mutate(`/board/${view.board.id}/import`, 'POST', body, { category_id: stageId })} />}
     {modal?.type === 'stats' && view &&
       <Statistics boardId={view.board.id} onClose={() => setModal(null)} />}
     {modal?.type === 'admin' && view &&
