@@ -62,12 +62,38 @@ textarea { resize: vertical; }
 .lane-header h2, .card { overflow-wrap: anywhere; }
 .lane-header span { font-size: .8rem; color: var(--muted); }
 .cards { display: grid; gap: .55rem; }
-.board-search { width: min(100%, 33rem); margin-bottom: 1rem; }
-.lane-filters { margin: 0 .15rem .65rem; }
-.lane-filters summary { color: var(--accent); cursor: pointer; font-size: .85rem; font-weight: 600; }
-.filter-fields { display: grid; gap: .55rem; margin-top: .65rem; padding: .65rem; background: var(--white); border-radius: 9px; }
-.filter-fields input { min-width: 0; }
-.filter-empty { padding: .4rem; font-size: .85rem; }
+.board-controls {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .85rem 1rem; align-items: end;
+  padding: 1rem; margin-bottom: 1rem; background: var(--white); border: 1px solid var(--border); border-radius: 14px;
+}
+.query-row, .query-filters { display: grid; gap: .75rem; min-width: 0; }
+.query-row { grid-template-columns: minmax(0, 2fr) minmax(11rem, 1fr) minmax(11rem, 1fr); }
+.query-filters { grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.query-filters[hidden] { display: none; }
+.query-filters fieldset { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; max-height: 9rem; overflow: auto; }
+.query-filters legend { margin-bottom: .4rem; font-size: .88rem; font-weight: 650; }
+.board-controls input, .board-controls select { min-width: 0; height: 2.65rem; }
+.query-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.query-actions [aria-expanded="true"] { color: var(--accent); background: var(--accent-light); border-color: var(--accent); }
+.query-summary { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
+@media (max-width: 1200px) {
+  .board-controls { grid-template-columns: minmax(0, 1fr); }
+  .query-actions { justify-content: flex-end; }
+}
+@media (max-width: 1020px) {
+  .query-filters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .query-filters label { grid-column: span 2; }
+  .query-filters label:has(input[type="date"]) { grid-column: span 3; }
+}
+@media (max-width: 740px) {
+  .query-row, .query-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .query-row .search-field, .query-filters label { grid-column: 1 / -1; }
+  .query-filters label:has(input[type="date"]) { grid-column: span 1; }
+}
+@media (max-width: 460px) {
+  .query-row, .query-filters { grid-template-columns: minmax(0, 1fr); }
+  .query-actions { justify-content: space-between; }
+}
 .card-wrapper { position: relative; min-width: 0; }
 .task-checkbox {
   position: absolute; top: .8rem; left: .75rem; width: 1.2rem; height: 1.2rem;
@@ -90,6 +116,22 @@ textarea { resize: vertical; }
 .priority-badge[data-priority="1"] { background: #e1edff; color: #225398; }
 .priority-badge[data-priority="2"] { background: #ffedce; color: #87460a; }
 .priority-badge[data-priority="3"] { background: #ffd8dc; color: #971e32; }
+.tag-list { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; }
+.tag-list:empty { display: none; }
+.tag-badge, .tag-choice {
+  border-radius: 999px; overflow-wrap: anywhere; max-width: 100%; color: var(--accent);
+}
+.tag-badge { background: var(--accent-light); font-size: .79rem; padding: .22rem .55rem; font-weight: 600; }
+.tag-picker { min-width: 0; margin: 0; padding: .85rem; border: 1px solid var(--border); border-radius: 9px; }
+.tag-picker legend { padding: 0 .25rem; font-size: .88rem; font-weight: 650; }
+.tag-picker .tag-list { max-height: 9rem; overflow: auto; margin-bottom: .75rem; }
+.tag-choice {
+  grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: .4rem .65rem;
+  border: 1px solid var(--border); cursor: pointer; font-weight: 500;
+}
+.tag-choice input { width: 1rem; height: 1rem; margin: 0; padding: 0; accent-color: var(--accent); }
+.tag-choice:has(:checked) { border-color: var(--accent); background: var(--accent-light); }
+.tag-picker p { font-size: .82rem; margin: .55rem 0 0; }
 .card-subtask { border-left: 2px solid var(--border); padding-left: .55rem; color: var(--muted); font-size: .82rem; font-weight: 400; }
 .subtasks { margin-top: 1.15rem; }
 .subtasks ul { display: grid; gap: .45rem; margin: 0; padding-left: 1.15rem; }

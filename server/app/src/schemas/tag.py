@@ -32,6 +32,10 @@ class TaskTagCreate(BaseModel):
     tag_id: DatabaseId
 
 
+class TaskTagsUpdate(BaseModel):
+    tag_ids: list[DatabaseId]
+
+
 class TaskTagRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

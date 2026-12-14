@@ -41,6 +41,7 @@ function NewBoard({ onCreated, onClose }) {
 function Workspace({ profile, onLogout, onSessionExpired }) {
   const [boards, setBoards] = useState([]);
   const [selection, select] = useState(null);
+  const [boardQuery, setBoardQuery] = useState('');
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(null);
@@ -48,6 +49,11 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
   const [busy, setBusy] = useState(false);
   const viewId = selection;
   const loadSequence = useRef(0);
+
+  function selectBoard(id) {
+    select(id);
+    setBoardQuery('');
+  }
 
   useEffect(() => {
     setLocalSubtasks(profile?.id && viewId ? readSubtasks(profile.id, viewId) : {});
@@ -70,7 +76,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
   async function loadBoard(id, signal) {
     const sequence = ++loadSequence.current;
     try {
-      const data = await loadBoardData(id, signal);
+      const data = await loadBoardData(id, signal, boardQuery);
       if (sequence === loadSequence.current) {
         setError('');
         setView(data);
@@ -88,6 +94,9 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     setView(null);
     setError('');
     setModal(null);
+  }, [viewId]);
+
+  useEffect(() => {
     if (!viewId) return;
     const controller = new AbortController();
     const refresh = () => loadBoard(viewId, controller.signal);
@@ -98,20 +107,63 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [viewId]);
+  }, [viewId, boardQuery]);
 
-  async function mutate(path, method, body, query = {}) {
-    const search = new URLSearchParams(query);
-    const suffix = search.size ? `?${search}` : '';
+  async function withBoardRefresh(action) {
     try {
-      const result = await request(`${path}${suffix}`, { method, body });
+      const result = await action();
       await loadBoard(viewId);
       return result;
     } catch (failure) {
-      if (failure.status === 409 || failure.status === 404) await loadBoard(viewId);
+      if (failure.status === 409 || failure.status === 404 || failure.taskSaved) await loadBoard(viewId);
       if (failure.status === 401) onSessionExpired();
       throw failure;
     }
+  }
+
+  function mutate(path, method, body, query = {}) {
+    const search = new URLSearchParams(query);
+    const suffix = search.size ? `?${search}` : '';
+    return withBoardRefresh(() => request(`${path}${suffix}`, { method, body }));
+  }
+
+  function createTag(name) {
+    return mutate('/tag', 'POST', { name, client_id: crypto.randomUUID() });
+  }
+
+  function saveArticle(body, tagIds) {
+    const { article, clientId } = modal;
+    const previous = article?.tag_ids ?? [];
+    const tagsChanged = previous.length !== tagIds.length || tagIds.some((id) => !previous.includes(id));
+
+    return withBoardRefresh(async () => {
+      let task = article;
+      if (!article) {
+        task = await request('/task', { method: 'POST', body: { ...body, client_id: clientId, position: 0 } });
+      } else if (Object.keys(body).length) {
+        task = await request(`/task/${article.id}?expected_usn=${article.usn}`, { method: 'PATCH', body });
+      }
+      if (!tagsChanged) return;
+
+      try {
+        await request(`/task/${task.id}/tags?expected_usn=${task.usn}`, {
+          method: 'PUT', body: { tag_ids: tagIds },
+        });
+      } catch (failure) {
+        // A retry must reuse the ID and version from the successful POST or PATCH.
+        const taskSaved = task !== article;
+        if (taskSaved) setModal({ ...modal, article: { ...task, tag_ids: previous } });
+        const prefix = taskSaved ? 'Статья сохранена. ' : '';
+        const reason = {
+          404: 'Привязка тегов, статья или один из тегов недоступны.',
+          405: 'Сервер пока не поддерживает изменение тегов статьи.',
+          409: 'Статья изменилась. Откройте её заново и проверьте теги.',
+        }[failure.status] ?? failure.message;
+        throw Object.assign(new Error(`${prefix}Не удалось сохранить теги. ${reason}`), {
+          status: failure.status, taskSaved,
+        });
+      }
+    });
   }
 
   async function move(article, stageId) {
@@ -151,7 +203,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     <main className="workspace">
       <div className="toolbar">
         <div className="board-picker">
-          <label>Мои доски<select value={selection ?? ''} disabled={busy} onChange={(event) => select(Number(event.target.value))}>
+          <label>Мои доски<select value={selection ?? ''} disabled={busy} onChange={(event) => selectBoard(Number(event.target.value))}>
             {boards.length === 0 && <option value="">Нет досок</option>}
             {boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
           </select></label>
@@ -165,6 +217,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
           <button onClick={() => setModal({ type: 'admin' })}>Управление</button>
         </div>
         <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move} onStatusChange={changeStatus}
+          onQueryChange={setBoardQuery}
           childrenByTask={childrenByTask} hiddenTaskIds={hiddenTaskIds}
           onEdit={(article) => setModal({ type: 'article', article })}
           onCreate={(stageId) => setModal({ type: 'article', stageId, clientId: crypto.randomUUID() })} />
@@ -177,13 +230,13 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     </main>
     {modal?.type === 'new-board' && <NewBoard onClose={() => setModal(null)} onCreated={(board) => {
       setBoards((previous) => [...previous, board]);
-      select(board.id);
+      selectBoard(board.id);
       setModal(null);
     }} />}
     {modal?.type === 'admin' && view &&
-      <Admin view={view} stages={stages} mutate={mutate} onClose={() => setModal(null)} />}
-    {modal?.type === 'article' && view && <ArticleForm key={modal.article?.id ?? modal.clientId}
-      article={modal.article} stageId={modal.stageId} stages={stages}
+      <Admin view={view} stages={stages} mutate={mutate} onCreateTag={createTag} onClose={() => setModal(null)} />}
+    {modal?.type === 'article' && view && <ArticleForm key={modal.clientId ?? modal.article.id}
+      article={modal.article} stageId={modal.stageId} stages={stages} tags={view.tags} onCreateTag={createTag}
       subtasks={childrenByTask.get(modal.article?.id)}
       onOpenSubtask={(article) => setModal({ type: 'article', article })}
       onAddSubtask={profile?.id && modal.article ? (title) => {
@@ -192,9 +245,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
         setLocalSubtasks((previous) => ({ ...previous, [id]: children }));
       } : undefined}
       onClose={() => setModal(null)}
-      onSave={(body) => modal.article
-        ? mutate(`/task/${modal.article.id}`, 'PATCH', body, { expected_usn: modal.article.usn })
-        : mutate('/task', 'POST', { ...body, client_id: modal.clientId, position: 0 })}
+      onSave={saveArticle}
       onDelete={() => mutate(`/task/${modal.article.id}`, 'DELETE', undefined, { expected_usn: modal.article.usn })} />}
   </>;
 }

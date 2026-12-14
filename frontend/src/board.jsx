@@ -1,46 +1,122 @@
 import React, { useState } from 'react';
-import { Modal, Notice } from './forms.jsx';
-import { arrangeArticles } from './ordering.js';
-import { filterArticles, searchArticlesStub } from './articleFilters.js';
-import { priorityLabel } from './priorities.js';
+import { Modal, Notice, TagCreator } from './forms.jsx';
+import { priorityLabel, priorityLabels } from './priorities.js';
 
 const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
-const emptyFilters = { tag: '', priority: '', from: '', to: '' };
+const emptyQuery = {
+  search: '', search_algorithm: 'linear', status: '', priority: [], tag_id: [],
+  deadline_from: '', deadline_to: '', sort_by: '', sort_algorithm: 'merge', order: 'asc',
+};
 
-export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, onStatusChange, busy }) {
+function BoardControls({ tags, onQueryChange, busy }) {
+  const [fields, setFields] = useState(emptyQuery);
+  const [expanded, setExpanded] = useState(false);
+  const filterCount = [fields.status, fields.priority.length, fields.tag_id.length, fields.deadline_from, fields.deadline_to]
+    .filter(Boolean).length;
+
+  function field(name) {
+    return {
+      name,
+      value: fields[name],
+      onChange: (event) => setFields({ ...fields, [name]: event.target.value }),
+    };
+  }
+
+  function choices(name, options) {
+    const selected = fields[name];
+    return options.map(([id, label]) => <label className="tag-choice" key={id}>
+      <input type="checkbox" name={name} value={id} checked={selected.includes(id)}
+        onChange={(event) => setFields({ ...fields, [name]: event.target.checked
+          ? [...selected, id] : selected.filter((item) => item !== id) })} />
+      {label}
+    </label>);
+  }
+
+  function apply(event) {
+    event.preventDefault();
+    const params = new URLSearchParams();
+    for (const [name, value] of new FormData(event.currentTarget)) {
+      if (value.trim()) params.append(name, value.trim());
+    }
+    onQueryChange(params.toString());
+  }
+
+  function reset() {
+    setFields(emptyQuery);
+    onQueryChange('');
+  }
+
+  return <form className="board-controls" role="search" aria-label="Поиск и фильтры по доске" onSubmit={apply}>
+    <div className="query-row">
+      <label className="search-field">Поиск по доске
+        <input type="search" placeholder={fields.search_algorithm === 'binary' ? 'Целое слово' : 'Часть названия'} {...field('search')} />
+      </label>
+      <label>Сортировка<select {...field('sort_by')}>
+        <option value="">Без сортировки</option>
+        <option value="priority">По приоритету</option>
+        <option value="deadline">По сроку</option>
+        <option value="title">По названию</option>
+      </select></label>
+      <label>Порядок<select {...field('order')} disabled={!fields.sort_by}>
+        <option value="asc">По возрастанию</option>
+        <option value="desc">По убыванию</option>
+      </select></label>
+    </div>
+    <div className="query-actions">
+      <button type="button" aria-expanded={expanded} aria-controls="board-filters"
+        onClick={() => setExpanded(!expanded)}>
+        Фильтры и алгоритмы{filterCount > 0 && ` (${filterCount})`}
+      </button>
+      <button type="submit" className="primary" disabled={busy}>Применить</button>
+      <button type="button" className="quiet" disabled={busy} onClick={reset}>Сбросить</button>
+    </div>
+    <div className="query-filters" id="board-filters" hidden={!expanded}>
+      <label>Статус<select {...field('status')}>
+        <option value="">Все задачи</option>
+        <option value="false">Невыполненные</option>
+        <option value="true">Выполненные</option>
+      </select></label>
+      <label>Поиск<select {...field('search_algorithm')} disabled={!fields.search.trim()}>
+        <option value="linear">Линейный</option>
+        <option value="binary">Бинарный</option>
+      </select></label>
+      <label>Алгоритм сортировки<select {...field('sort_algorithm')} disabled={!fields.sort_by}>
+        <option value="merge">Слиянием</option>
+        <option value="quick">Быстрая</option>
+        <option value="insertion">Вставками</option>
+      </select></label>
+      <label>Срок с<input type="date" max={fields.deadline_to || undefined} {...field('deadline_from')} /></label>
+      <label>Срок по<input type="date" min={fields.deadline_from || undefined} {...field('deadline_to')} /></label>
+      <fieldset className="tag-list">
+        <legend>Приоритеты</legend>
+        {choices('priority', Object.entries(priorityLabels))}
+      </fieldset>
+      {tags.length > 0 && <fieldset className="tag-list">
+        <legend>Теги</legend>
+        {choices('tag_id', tags.map((tag) => [tag.id, tag.name]))}
+      </fieldset>}
+    </div>
+  </form>;
+}
+
+export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, onStatusChange, onQueryChange, busy }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
-  const [query, setQuery] = useState('');
-  const [filtersByStage, setFiltersByStage] = useState({});
   const now = Date.now();
-  const topLevelTasks = view.tasks.filter((article) => !hiddenTaskIds.has(article.id));
-  const matches = searchArticlesStub(topLevelTasks, query);
-  const tagNames = new Map((view.tags ?? []).map((tag) => [String(tag.id), tag.name]));
-
-  function setFilters(stageId, value) {
-    setFiltersByStage((previous) => ({ ...previous, [stageId]: value }));
+  const tagNames = new Map(view.tags.map((tag) => [tag.id, tag.name]));
+  const byStage = new Map(stages.map((stage) => [stage.id, []]));
+  for (const task of view.tasks) {
+    if (!hiddenTaskIds.has(task.id)) byStage.get(task.category_id)?.push(task);
   }
 
   return <>
-    <form className="field-row board-search" role="search" onSubmit={(event) => {
-      event.preventDefault();
-      setQuery(new FormData(event.currentTarget).get('query').trim());
-    }} onReset={() => setQuery('')}>
-      <label>Поиск по доске<input type="search" name="query" placeholder="Название или описание" /></label>
-      <button>Найти</button>
-      {query && <button type="reset" className="quiet">Сбросить</button>}
-    </form>
+    <BoardControls tags={view.tags} onQueryChange={onQueryChange} busy={busy} />
+    {view.filtered && <p className="query-summary" role="status">
+      {view.tasks.length ? `Найдено задач на доске: ${view.tasks.length}` : 'По этим условиям ничего не найдено.'}
+    </p>}
     <div className="lanes">
     {stages.map((stage) => {
-      const stageArticles = topLevelTasks.filter((article) => article.category_id === stage.id);
-      const filters = filtersByStage[stage.id] ?? emptyFilters;
-      const tagIds = [...new Set(stageArticles.flatMap((article) => article.tag_ids ?? []).map(String))];
-      const priorities = [...new Set(stageArticles.map((article) => article.priority).filter(Number.isFinite))]
-        .sort((a, b) => b - a);
-      const hasFilters = Object.values(filters).some(Boolean);
-      const articles = arrangeArticles(filterArticles(
-        matches.filter((article) => article.category_id === stage.id), filters,
-      ));
+      const articles = byStage.get(stage.id);
       return <section key={stage.id} className={over === stage.id ? 'lane over' : 'lane'} aria-label={stage.name}
         onDragOver={(event) => {
           if (dragged && dragged.category_id !== stage.id && !busy) {
@@ -56,27 +132,6 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
           setOver(null);
         }}>
         <header className="lane-header"><h2>{stage.name}</h2><span aria-label="Количество статей">{articles.length}</span></header>
-        <details className="lane-filters">
-          <summary>{hasFilters ? 'Фильтры включены' : 'Фильтры'}</summary>
-          <div className="filter-fields">
-            <label>Тег<select value={filters.tag} onChange={(event) => setFilters(stage.id, { ...filters, tag: event.target.value })}>
-              <option value="">Все теги</option>
-              {filters.tag && !tagIds.includes(filters.tag) && <option value={filters.tag}>{tagNames.get(filters.tag) ?? `Тег #${filters.tag}`}</option>}
-              {tagIds.map((id) => <option key={id} value={id}>{tagNames.get(id) ?? `Тег #${id}`}</option>)}
-            </select></label>
-            <label>Приоритет<select value={filters.priority} onChange={(event) => setFilters(stage.id, { ...filters, priority: event.target.value })}>
-              <option value="">Любой приоритет</option>
-              {filters.priority && !priorities.includes(Number(filters.priority)) &&
-                <option value={filters.priority}>{priorityLabel(filters.priority)}</option>}
-              {priorities.map((priority) => <option key={priority} value={priority}>{priorityLabel(priority)}</option>)}
-            </select></label>
-            <label>Создана с<input type="date" value={filters.from} max={filters.to || undefined}
-              onChange={(event) => setFilters(stage.id, { ...filters, from: event.target.value })} /></label>
-            <label>Создана по<input type="date" value={filters.to} min={filters.from || undefined}
-              onChange={(event) => setFilters(stage.id, { ...filters, to: event.target.value })} /></label>
-            {hasFilters && <button className="quiet" onClick={() => setFilters(stage.id, emptyFilters)}>Сбросить фильтры</button>}
-          </div>
-        </details>
         <div className="cards">
           {articles.map((article) => {
             const deadline = article.deadline ? new Date(article.deadline) : null;
@@ -104,12 +159,15 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
                     {overdue && 'Просрочено · '}{formatDate.format(deadline)}
                   </time>}
                 </span>
+                {article.tag_ids?.length > 0 && <span className="tag-list">
+                  {article.tag_ids.map((id) =>
+                    <span className="tag-badge" key={id}>#{tagNames.get(id) ?? id}</span>)}
+                </span>}
                 {(childrenByTask.get(article.id) ?? []).map((child) =>
                   <span className="card-subtask" key={child.id}>{child.title}</span>)}
               </button>
             </div>;
           })}
-          {!articles.length && (hasFilters || query) && <p className="muted filter-empty">Ничего не найдено</p>}
         </div>
         <button className="add" type="button" onClick={() => onCreate(stage.id)}>+ Добавить статью</button>
       </section>;
@@ -119,7 +177,7 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
   </>;
 }
 
-export function Admin({ view, stages, onClose, mutate }) {
+export function Admin({ view, stages, onClose, mutate, onCreateTag }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null);
@@ -174,6 +232,7 @@ export function Admin({ view, stages, onClose, mutate }) {
       </form>
       <section className="settings-section">
         <h3>Этапы публикации</h3>
+        {view.filtered && <p className="muted">При удалении этапа удалятся и задачи, скрытые фильтрами или поиском.</p>}
         {stages.map((stage, index) => <form key={stage.id} className="stage-form" onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -190,12 +249,14 @@ export function Admin({ view, stages, onClose, mutate }) {
           </div>
           <button type="submit" disabled={busy}>Сохранить</button>
           <button type="button" className="danger" disabled={busy} onClick={() => {
-            if (confirming !== stage.id) { setConfirming(stage.id); return; }
-            const baseUsn = view.tasks.reduce((latest, task) =>
-              task.category_id === stage.id ? Math.max(latest, task.usn) : latest, stage.usn);
-            run(() => mutate(`/category/${stage.id}`, 'DELETE', undefined,
-              { base_usn: baseUsn, expected_usn: stage.usn }));
-          }}>{confirming === stage.id ? 'Удалить этап и статьи' : 'Удалить'}</button>
+            if (confirming?.id !== stage.id) {
+              setConfirming({ id: stage.id, base_usn: view.base_usn, expected_usn: stage.usn });
+              return;
+            }
+            const { base_usn, expected_usn } = confirming;
+            setConfirming(null);
+            run(() => mutate(`/category/${stage.id}`, 'DELETE', undefined, { base_usn, expected_usn }));
+          }}>{confirming?.id === stage.id ? 'Удалить этап и статьи' : 'Удалить'}</button>
         </form>)}
         <form className="field-row" onSubmit={(event) => {
           event.preventDefault();
@@ -210,6 +271,13 @@ export function Admin({ view, stages, onClose, mutate }) {
           <label>Новый этап<input name="name" required maxLength={100} /></label>
           <button disabled={busy}>Добавить</button>
         </form>
+      </section>
+      <section className="settings-section">
+        <h3>Теги для всех досок</h3>
+        <div className="tag-list">
+          {view.tags.map((tag) => <span className="tag-badge" key={tag.id}>#{tag.name}</span>)}
+        </div>
+        <TagCreator tags={view.tags} onCreate={onCreateTag} busy={busy} setBusy={setBusy} />
       </section>
       <Notice>{error}</Notice>
     </div>

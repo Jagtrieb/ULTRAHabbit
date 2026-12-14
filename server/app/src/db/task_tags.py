@@ -49,3 +49,40 @@ def delete_task_tag(
     db.delete(link)
     version_records(db, owner_id, [task])
     return True
+
+
+def replace_task_tags(
+    db: Session, task_id: int, tag_ids: list[int], *, owner_id: int, expected_usn: int
+) -> bool:
+    """Replace active links and version the task once if its tag set changes."""
+    if not lock_owner(db, owner_id):
+        return False
+    task = get_task_by_id(db, task_id, owner_id=owner_id)
+    if task is None:
+        return False
+    require_version(task, expected_usn)
+
+    requested = set(tag_ids)
+    if requested:
+        available = set(db.scalars(
+            select(Tag.id).where(
+                Tag.id.in_(requested), Tag.user_id == owner_id, Tag.deleted_at.is_(None)
+            )
+        ))
+        if available != requested:
+            return False
+
+    links = db.scalars(
+        select(TaskTag).join(Tag, Tag.id == TaskTag.tag_id)
+        .where(TaskTag.task_id == task_id, Tag.user_id == owner_id, Tag.deleted_at.is_(None))
+    )
+    current = {link.tag_id: link for link in links}
+    if requested == current.keys():
+        return True
+
+    for tag_id in current.keys() - requested:
+        db.delete(current[tag_id])
+    for tag_id in requested - current.keys():
+        db.add(TaskTag(task_id=task_id, tag_id=tag_id))
+    version_records(db, owner_id, [task])
+    return True

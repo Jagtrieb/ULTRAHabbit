@@ -1,3 +1,10 @@
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Response
+
+from src.algorithms.filtering import filter_tasks
+from src.algorithms.searching import BinarySearch_tasks, LS_tasks
+from src.algorithms.sorting import insertion_sort, merge_sort, quick_hoare_sort
 from src.routers.dependencies import DB, CurrentUser
 
 from src.db.boards import (get_board_by_id, 
@@ -11,10 +18,9 @@ from src.db.tags import list_tags_by_user_id
 from src.db.errors import SyncConflictError
 from src.db.sync import lock_owner, build_synced_tasks, current_usn
 
-from fastapi import APIRouter, HTTPException, Response
-
 from src.schemas.board import BoardRead, BoardCreate, BoardUpdate
 from src.schemas.board_content import ContentRead
+from src.schemas.task_filter import TaskFilter
 
 router = APIRouter(prefix="/board", tags=["boards"])
 
@@ -24,7 +30,9 @@ def list_user_boards(db: DB, user: CurrentUser):
     return boards
 
 @router.get("/{board_id}/content", status_code=200, response_model=ContentRead)
-def get_board_content(db: DB, user: CurrentUser, board_id: int):
+def get_board_content(db: DB, user: CurrentUser, board_id: int, criteria: Annotated[TaskFilter, Query()]):
+    if criteria.deadline_from and criteria.deadline_to and criteria.deadline_from > criteria.deadline_to:
+        raise HTTPException(422, "Invalid deadline range")
     lock_owner(db, owner_id=user.id)
     board = get_board_by_id(db, board_id, owner_id=user.id)
     if board is None:
@@ -40,6 +48,18 @@ def get_board_content(db: DB, user: CurrentUser, board_id: int):
         base_usn=current_usn(db, user.id)
     )
     db.commit()
+    result.tasks = filter_tasks(result.tasks, criteria, user.timezone)
+    if criteria.search:
+        search = BinarySearch_tasks if criteria.search_algorithm == "binary" else LS_tasks
+        result.tasks = search(result.tasks, criteria.search)
+    if criteria.sort_by:
+        sort = {"merge": merge_sort, "quick": quick_hoare_sort, "insertion": insertion_sort}
+        keys = {
+            "title": lambda task: task.title.casefold(),
+            "priority": lambda task: task.priority,
+            "deadline": lambda task: task.deadline,
+        }
+        result.tasks = sort[criteria.sort_algorithm](result.tasks, keys[criteria.sort_by], criteria.order == "desc")
     return result
 
 @router.get("/{board_id}", status_code=200, response_model=BoardRead)

@@ -25,6 +25,9 @@ export async function request(path, { body, method = 'GET', signal } = {}) {
   return data;
 }
 
-export async function loadBoardData(id, signal) {
-  return request(`/board/${id}/content`, { signal });
+export async function loadBoardData(id, signal, query = '') {
+  const data = await request(`/board/${id}/content${query ? '?' + query : ''}`, { signal });
+  const params = new URLSearchParams(query);
+  const filtered = ['search', 'status', 'priority', 'tag_id', 'deadline_from', 'deadline_to'].some((key) => params.has(key));
+  return { ...data, filtered };
 }

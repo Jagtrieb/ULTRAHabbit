@@ -68,11 +68,60 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubtask, onOpenSubtask, onClose, onSave, onDelete }) {
+export function TagCreator({ tags, onCreate, onSelect, busy, setBusy }) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const trimmed = name.trim();
+  const existing = tags.find((tag) => tag.name.toLowerCase() === trimmed.toLowerCase());
+
+  async function add() {
+    if (busy || !trimmed) return;
+    if (existing && !onSelect) {
+      setError('Такой тег уже есть.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const tag = existing ?? await onCreate(trimmed);
+      onSelect?.(tag.id);
+      setName('');
+    } catch (failure) {
+      setError(failure.status === 409 ? 'Такой тег уже есть. Проверьте список тегов.' : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <div className="field-row">
+      <label>Новый тег<input type="text" maxLength={50} disabled={busy} value={name}
+        placeholder="Например, учёба" onChange={(event) => { setName(event.target.value); setError(''); }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            add();
+          }
+        }} /></label>
+      <button type="button" disabled={busy || !trimmed} onClick={add}>
+        {existing && onSelect ? 'Выбрать' : 'Создать тег'}
+      </button>
+    </div>
+    <Notice>{error}</Notice>
+  </>;
+}
+
+export function ArticleForm({ article, stageId, stages, tags, onCreateTag, subtasks = [], onAddSubtask, onOpenSubtask, onClose, onSave, onDelete }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [subtaskError, setSubtaskError] = useState('');
+  const [tagIds, setTagIds] = useState(article?.tag_ids ?? []);
+  function selectTag(id, selected) {
+    setTagIds((previous) => selected
+      ? [...new Set([...previous, id])]
+      : previous.filter((value) => value !== id));
+  }
   async function run(action) {
     setError('');
     setBusy(true);
@@ -94,14 +143,21 @@ export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubt
       return;
     }
     const deadline = data.get('deadline');
-    const priority = Number(data.get('priority'));
-    run(() => onSave({
+    const body = {
       title,
       description: data.get('description').trim(),
       category_id: Number(data.get('category_id')),
-      ...(priority !== article?.priority && { priority }),
+      priority: Number(data.get('priority')),
       deadline: deadline ? new Date(deadline).toISOString() : null,
-    }));
+    };
+    if (article) {
+      // Editing only tags must not rewrite the task or round its deadline to minutes.
+      if (deadline === localDateTime(article.deadline)) delete body.deadline;
+      for (const key of Object.keys(body)) {
+        if (body[key] === article[key]) delete body[key];
+      }
+    }
+    run(() => onSave(body, tagIds));
   }
   return <Modal title={article ? 'Редактировать статью' : 'Новая статья'} onClose={() => !busy && onClose()}>
     <form className="fields" onSubmit={submit}>
@@ -117,6 +173,21 @@ export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubt
           <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label>Дата и время публикации<input type="datetime-local" name="deadline" defaultValue={localDateTime(article?.deadline)} /></label>
+      <fieldset className="tag-picker" disabled={busy}>
+        <legend>Теги</legend>
+        <div className="tag-list">
+          {tags.map((tag) => <label key={tag.id} className="tag-choice">
+            <input type="checkbox" checked={tagIds.includes(tag.id)}
+              onChange={(event) => selectTag(tag.id, event.target.checked)} />
+            {tag.name}
+          </label>)}
+          {tagIds.filter((id) => !tags.some((tag) => tag.id === id)).map((id) =>
+            <button type="button" key={id} onClick={() => selectTag(id, false)}>Убрать тег #{id} ×</button>)}
+        </div>
+        <TagCreator tags={tags} onCreate={onCreateTag} onSelect={(id) => selectTag(id, true)}
+          busy={busy} setBusy={setBusy} />
+        <p className="muted">Новый тег сразу появится в списке. Выбор применится при сохранении статьи.</p>
+      </fieldset>
       <Notice>{error}</Notice>
       {confirming && <p>Удалить эту статью с доски?</p>}
       <div className="actions">
