@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { dependencyChoices } from './dependencies.js';
 import { request } from './api.js';
 import { priorityLabel, priorityLabels } from './priorities.js';
 
@@ -111,14 +112,21 @@ export function TagCreator({ tags, onCreate, onSelect, busy, setBusy }) {
   </>;
 }
 
-export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks, subtasks = [], onAddSubtask, onClose, onSave, onDelete }) {
+export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks, onAddSubtask, onClose, onSave, onDelete }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [subtaskError, setSubtaskError] = useState('');
+  const [subtaskId, setSubtaskId] = useState(() => crypto.randomUUID());
+  const [subtaskMessage, setSubtaskMessage] = useState('');
   const [tagIds, setTagIds] = useState(article?.tag_ids ?? []);
-  const choices = tasks.filter((task) => task.id !== article?.id);
+  const choices = useMemo(() => dependencyChoices(tasks, article?.id), [tasks, article?.id]);
   const previous = article?.dependency_ids ?? [];
+  const [dependencyIds, setDependencyIds] = useState(previous);
+
+  function toggleDependency(id) {
+    setDependencyIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
+  }
+
   function selectTag(id, selected) {
     setTagIds((previous) => selected
       ? [...new Set([...previous, id])]
@@ -136,8 +144,28 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks
       setBusy(false);
     }
   }
+  async function addSubtask(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const title = new FormData(form).get('subtask').trim();
+    if (busy || !title) return;
+    setBusy(true);
+    setSubtaskMessage('');
+    try {
+      const child = await onAddSubtask({ client_id: subtaskId, title });
+      setDependencyIds((ids) => [...ids, child.id]);
+      setSubtaskId(crypto.randomUUID());
+      setSubtaskMessage(`Подзадача «${title}» добавлена в зависимости.`);
+      form.reset();
+    } catch (failure) {
+      setSubtaskMessage(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   function submit(event) {
     event.preventDefault();
+    if (busy) return;
     const data = new FormData(event.currentTarget);
     const title = data.get('title').trim();
     if (!title) {
@@ -159,9 +187,8 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks
         if (body[key] === article[key]) delete body[key];
       }
     }
-    const ids = data.getAll('dependency_id').map(Number);
-    if (ids.length !== previous.length || ids.some((id) => !previous.includes(id))) {
-      body.dependency_ids = ids;
+    if (dependencyIds.length !== previous.length || dependencyIds.some((id) => !previous.includes(id))) {
+      body.dependency_ids = dependencyIds;
     }
     run(() => onSave(body, tagIds));
   }
@@ -178,17 +205,20 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks
         {Object.entries(priorityLabels).map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}
       </select></label>
-      <label>Дата и время публикации<input type="datetime-local" name="deadline" defaultValue={localDateTime(article?.deadline)} /></label>
+      <label>Дата и время публикации ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+        <input type="datetime-local" name="deadline" defaultValue={localDateTime(article?.deadline)} />
+      </label>
       {choices.length > 0 && <fieldset className="tag-picker" disabled={busy}>
         <legend>Зависимости</legend>
         <div className="dependency-list">
-          {choices.map((task) => <label key={task.id} className="tag-choice">
-            <input type="checkbox" name="dependency_id" value={task.id}
-              defaultChecked={previous.includes(task.id)} />
+          {choices.map((task) => <div key={task.id} className="dependency-row">
             <span>#{task.id} {task.title}{task.status && ' · выполнено'}</span>
-          </label>)}
+            <button type="button" onClick={() => toggleDependency(task.id)}>
+              {dependencyIds.includes(task.id) ? 'Убрать связь' : 'Связать'}
+            </button>
+          </div>)}
         </div>
-        <p className="muted">Сначала нужно завершить все выбранные задачи.</p>
+        <p className="muted">Связанные задачи нужно выполнить раньше этой. Изменения связей применятся при сохранении.</p>
       </fieldset>}
       <fieldset className="tag-picker" disabled={busy}>
         <legend>Теги</legend>
@@ -215,29 +245,14 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks
     </form>
     {article && <section className="settings-section subtasks">
       <h3>Подзадачи</h3>
-      {subtasks.length > 0 && <ul>
-        {subtasks.map((child) => <li key={child.id}>{child.title}</li>)}
-      </ul>}
-      {onAddSubtask && <>
-      <p className="muted">Новые подзадачи сохраняются в этом браузере.</p>
-      <form className="field-row" onSubmit={(event) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const title = new FormData(form).get('subtask').trim();
-        if (!title) return;
-        try {
-          onAddSubtask(title);
-          setSubtaskError('');
-          form.reset();
-        } catch {
-          setSubtaskError('Не удалось сохранить подзадачу в этом браузере.');
-        }
-      }}>
-        <label>Новая подзадача<input name="subtask" required maxLength={200} /></label>
-        <button type="submit" disabled={busy}>Добавить</button>
-      </form>
+      {article.status ? <p className="muted">Чтобы добавить подзадачу, снимите отметку о выполнении статьи.</p> : <>
+        <p className="muted">Подзадача сразу сохранится в том же этапе. Завершите её на доске перед основной задачей.</p>
+        <form className="field-row" onSubmit={addSubtask}>
+          <label>Новая подзадача<input name="subtask" disabled={busy} required maxLength={200} /></label>
+          <button type="submit" disabled={busy}>Добавить</button>
+        </form>
+        {subtaskMessage && <p role="status">{subtaskMessage}</p>}
       </>}
-      <Notice>{subtaskError}</Notice>
     </section>}
   </Modal>;
 }

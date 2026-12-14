@@ -4,5 +4,9 @@ from src.db.base import Base
 from src.db.session import engine
 
 
-if __name__ == "__main__":
+def init_db():
     Base.metadata.create_all(engine)
+
+
+if __name__ == "__main__":
+    init_db()

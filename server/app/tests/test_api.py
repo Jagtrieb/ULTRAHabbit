@@ -4,11 +4,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
-os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-123456789")
 from src.db.base import Base
 from src.db.session import get_db
 from src.main import app
@@ -40,9 +40,10 @@ def client():
         @event.listens_for(engine, "connect")
         def enforce_foreign_keys(conn, _):
             conn.execute("PRAGMA foreign_keys=ON")
+            conn.create_function("greatest", -1, lambda *xs: max((x for x in xs if x is not None), default=None))
 
     def get_test_db():
-        with Session(engine, expire_on_commit=False) as session:
+        with Session(engine, autoflush=False, expire_on_commit=False) as session:
             yield session
 
     try:
@@ -65,59 +66,101 @@ def account(client, name):
     assert response.status_code == 201, response.text
     assert "password_hash" not in response.json()
     response = client.post("/auth/login", json={"email": payload["email"], "password": payload["password"]})
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    assert response.status_code == 204, response.text
+    assert client.get("/users/me").json()["username"] == name
 
 
-def create_habit(client, headers):
-    body = {"client_id": str(uuid4()), "title": "Read", "type": "positive",
-            "target_value": 20, "started_at": "2026-12-01T10:00:00+03:00"}
-    res = client.post("/habits", json=body, headers=headers)
-    assert res.status_code == 201, res.text
-    return res.json()["id"], body
-
-
-def test_auth_and_habit_crud(client):
-    assert client.get("/health").json() == {"status": "ok"}
-    assert client.get("/habits").status_code == 401
-    assert client.get("/users/me", headers={"Authorization": "Bearer invalid"}).status_code == 401
-    headers = account(client, "alice")
-    assert client.get("/users/me", headers=headers).json()["username"] == "alice"
-    assert client.post("/auth/login", json={"email": "alice@example.com", "password": "wrong-pass"}).status_code == 401
-    habit_id, body = create_habit(client, headers)
-    retry = client.post("/habits", json=body, headers=headers)
-    assert retry.status_code == 200 and retry.json()["id"] == habit_id
-    path = f"/habits/{habit_id}"
-    assert client.get(path, headers=headers).json()["title"] == "Read"
-    res = client.patch(path, json={"priority": 5, "is_pinned": True, "target_value": None}, headers=headers)
-    assert res.status_code == 200 and res.json()["priority"] == 5 and res.json()["target_value"] is None
-    assert client.patch(path, json={"title": None}, headers=headers).status_code == 422
-    assert client.delete(path, headers=headers).status_code == 204
-    assert client.get("/habits", headers=headers).json() == []
-
-
-def test_checkins_stats_and_owner_isolation(client):
-    alice, bob = account(client, "alice"), account(client, "bob")
-    habit_id, _ = create_habit(client, alice)
-    path = f"/habits/{habit_id}"
-    check = {"client_id": str(uuid4()), "value": 12, "occurred_at": "2026-12-03T08:00:00Z",
-             "local_date": "2026-12-03"}
-    assert client.get(path, headers=bob).status_code == 404
-    assert client.patch(path, json={"title": "Other"}, headers=bob).status_code == 404
-    assert client.delete(path, headers=bob).status_code == 404
-    assert client.post(path + "/checkins", json=check, headers=bob).status_code == 404
-    response = client.post(path + "/checkins", json=check, headers=alice)
+def create(client, path, **fields):
+    response = client.post(path, json={"client_id": str(uuid4()), **fields})
     assert response.status_code == 201, response.text
-    checkin_id = response.json()["id"]
-    retry = client.post(path + "/checkins", json=check, headers=alice)
-    assert retry.status_code == 200 and retry.json()["id"] == checkin_id
-    other = {**check, "client_id": str(uuid4()), "value": 3}
-    assert client.post(path + "/checkins", json=other, headers=alice).status_code == 201
-    assert client.get(path + "/checkins?limit=1", headers=alice).json()[0]["value"] == 3
-    assert client.get(path + "/stats", headers=bob).status_code == 404
-    assert client.get(path + "/stats?from_date=2026-12-03&to_date=2026-12-03", headers=alice).json() == {
-        "checkin_count": 2, "total_value": 15,
-    }
-    assert client.get(path + "/stats?from_date=2026-12-04", headers=alice).json()["total_value"] == 0
-    assert client.delete(f"{path}/checkins/{checkin_id}", headers=alice).status_code == 204
-    assert client.delete(path, headers=alice).status_code == 204
+    return response.json()
+
+
+def test_health(client, monkeypatch):
+    assert client.get("/health").json() == {"status": "ok"}
+
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError()
+
+    monkeypatch.setattr(Session, "execute", unavailable)
+    assert client.get("/health").status_code == 503
+
+
+def test_board_retry_and_separate_accounts(client):
+    assert client.get("/board").status_code == 401
+    account(client, "alice")
+    board = create(client, "/board", name=" Work ")
+    retry = client.post("/board", json={"client_id": board["client_id"], "name": "Work"})
+    assert retry.status_code == 200 and retry.json()["id"] == board["id"]
+    path = f"/board/{board['id']}"
+    with TestClient(app) as other:
+        account(other, "bob")
+        assert other.get("/board").json() == []
+        assert other.get(path + "/content").status_code == 404
+        assert other.patch(path + "?expected_usn=1", json={"name": "Other"}).status_code == 404
+        assert other.delete(path + "?expected_usn=1&base_usn=1").status_code == 404
+    assert client.get(path).json()["name"] == "Work"
+    assert client.post("/auth/logout").status_code == 204
+    assert client.get("/users/me").status_code == 401
+
+
+def test_task_tags_and_hidden_prerequisite(client):
+    account(client, "alice")
+    board = create(client, "/board", name="Work")
+    stage = create(client, "/category", board_id=board["id"], name="Drafts", position=0)
+    first = create(client, "/task", category_id=stage["id"], title="Draft", position=0)
+    last = create(client, "/task", category_id=stage["id"], title="Publish", position=1,
+                  dependency_ids=[first["id"]])
+    tag = create(client, "/tag", name=" Press ")
+    path = f"/task/{last['id']}"
+    response = client.put(path + "/tags", params={"expected_usn": last["usn"]}, json={"tag_ids": [tag["id"]]})
+    assert response.status_code == 204
+
+    content = f"/board/{board['id']}/content?search=Publish"
+    view = client.get(content).json()
+    assert [task["id"] for task in view["tasks"]] == [last["id"]]
+    assert view["tasks"][0]["tag_ids"] == [tag["id"]]
+    assert view["blocked_task_ids"] == [last["id"]]
+    version = {"expected_usn": view["tasks"][0]["usn"]}
+    assert client.patch(path, params=version, json={"status": True}).status_code == 409
+    assert client.patch(path, params=version, json={"title": "   "}).status_code == 422
+    response = client.patch(f"/task/{first['id']}", params={"expected_usn": first["usn"]}, json={"status": True})
+    assert response.status_code == 200
+    assert client.get(content).json()["blocked_task_ids"] == []
+    assert client.delete(path, params=version).status_code == 204
+    assert client.get(content).json()["tasks"] == []
+
+
+def test_subtask_creation_and_retry(client):
+    account(client, "alice")
+    board = create(client, "/board", name="Work")
+    stage = create(client, "/category", board_id=board["id"], name="Drafts", position=0)
+    parent = create(client, "/task", category_id=stage["id"], title="Publish", position=0)
+    path = f"/task/{parent['id']}"
+    url = f"{path}/subtasks?expected_usn={parent['usn']}"
+    body = {"client_id": str(uuid4()), "title": "Proofread"}
+    response = client.post(url, json=body)
+    assert response.status_code == 201, response.text
+    child = response.json()["child"]
+    parent = response.json()["parent"]
+    assert child["category_id"] == stage["id"]
+    assert parent["dependency_ids"] == [child["id"]]
+    assert parent["usn"] > child["usn"]
+    assert client.post(url, json=body).status_code == 200
+    assert client.post(url, json={**body, "client_id": str(uuid4())}).status_code == 409
+    assert len(client.get("/task").json()) == 2
+
+    version = {"expected_usn": parent["usn"]}
+    assert client.patch(path, params=version, json={"status": True}).status_code == 409
+    clear_and_finish = {"status": True, "dependency_ids": []}
+    assert client.patch(path, params=version, json=clear_and_finish).status_code == 409
+    unchanged = client.get(path).json()
+    assert not unchanged["status"] and unchanged["dependency_ids"] == [child["id"]]
+    child_path = f"/task/{child['id']}?expected_usn={child['usn']}"
+    assert client.patch(child_path, json={"dependency_ids": [parent["id"]]}).status_code == 409
+    assert client.patch(child_path, json={"status": True}).status_code == 200
+    done = client.patch(path, params=version, json={"status": True})
+    assert done.status_code == 200
+    url = f"{path}/subtasks?expected_usn={done.json()['usn']}"
+    assert client.post(url, json={**body, "client_id": str(uuid4())}).status_code == 409
+    assert len(client.get("/task").json()) == 2

@@ -162,23 +162,28 @@ def soft_delete_records(
     affected: Sequence[SyncedRecord] = (),
     base_usn: int | None = None,
 ) -> None:
-    if base_usn is not None:
-        validate_cursor(base_usn, current_usn(db, owner_id))
-        if any(record.usn > base_usn for record in records):
-            raise SyncConflictError("A record in the deletion has changed since the client's last sync")
     deleted_ids = {row.id for row in records if isinstance(row, Task)}
+    parents = []
     if deleted_ids:
         parents = list(db.scalars(
             select(Task).join(TaskDependency, Task.id == TaskDependency.task_id)
-            .where(Task.user_id == owner_id, Task.id.not_in(deleted_ids),
+            .where(Task.user_id == owner_id, Task.deleted_at.is_(None), Task.id.not_in(deleted_ids),
                    TaskDependency.depends_on_id.in_(deleted_ids))
+            .order_by(Task.id)
+            .execution_options(populate_existing=True)
         ).unique())
-        for parent in parents:
-            parent.dependency_ids = [i for i in parent.dependency_ids if i not in deleted_ids]
-        affected = [*affected, *parents]
+
+    changed = [*records, *affected, *parents]
+    if base_usn is not None:
+        validate_cursor(base_usn, current_usn(db, owner_id))
+        if any(row.usn > base_usn for row in changed):
+            raise SyncConflictError("A record in the deletion has changed since the client's last sync")
+
+    for parent in parents:
+        parent.dependency_ids = [i for i in parent.dependency_ids if i not in deleted_ids]
     deleted_at = datetime.now(timezone.utc)
     for record in records:
         if isinstance(record, Task):
             record.dependency_ids = []
         record.deleted_at = deleted_at
-    version_records(db, owner_id, [*records, *affected])
+    version_records(db, owner_id, changed)

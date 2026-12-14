@@ -85,10 +85,15 @@ def get_board_content(db: DB, user: CurrentUser, board_id: int, criteria: Annota
         base_usn=current_usn(db, user.id)
     )
     db.commit()
+    # A filter can hide an unfinished prerequisite.
+    unfinished = {task.id for task in result.tasks if not task.status}
     result.tasks = filter_tasks(result.tasks, criteria, user.timezone)
     if criteria.search:
         search = BinarySearch_tasks if criteria.search_algorithm == "binary" else LS_tasks
         result.tasks = search(result.tasks, criteria.search)
+    result.blocked_task_ids = [
+        task.id for task in result.tasks if not unfinished.isdisjoint(task.dependency_ids)
+    ]
     if criteria.sort_by:
         sort = {"merge": merge_sort, "quick": quick_hoare_sort, "insertion": insertion_sort}
         keys = {
@@ -141,7 +146,7 @@ def create_new_board(db: DB, user: CurrentUser, body: BoardCreate, response: Res
         db.rollback()
         raise HTTPException(409, str(e))
     if not created:
-            response.status_code = 200
+        response.status_code = 200
     return board
 
 @router.patch("/{board_id}", status_code=200, response_model=BoardRead)

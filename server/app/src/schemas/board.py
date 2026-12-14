@@ -1,18 +1,15 @@
-from uuid import UUID
+from pydantic import field_validator
 
-from pydantic import BaseModel, Field, field_validator
-
-from src.schemas.sync import PartialUpdate, SyncRead
+from src.schemas.sync import PartialUpdate, SyncCreate, SyncRead, Title
 
 
-class BoardCreate(BaseModel):
-    client_id: UUID
-    name: str = Field(min_length=1, max_length=200)
+class BoardCreate(SyncCreate):
+    name: Title
     description: str = ""
 
 
 class BoardUpdate(PartialUpdate):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: Title | None = None
     description: str | None = None
 
     _reject_null = field_validator("name", "description")(PartialUpdate.reject_null)

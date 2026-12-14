@@ -1,6 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Boolean, false
+from sqlalchemy import (
+    Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer,
+    String, Text, UniqueConstraint, false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
@@ -12,6 +15,7 @@ class Task(SyncedRecord, Base):
     __tablename__ = "tasks"
     __table_args__ = (
         UniqueConstraint("user_id", "client_id", name="uq_tasks_user_client"),
+        CheckConstraint("priority BETWEEN 0 AND 3", name="ck_tasks_priority"),
         Index("ix_tasks_user_usn", "user_id", "usn"),
     )
 

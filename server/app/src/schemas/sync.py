@@ -2,11 +2,17 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 DatabaseId = Annotated[int, Field(gt=0, le=2**31 - 1)]
-DatabaseInteger = Annotated[int, Field(ge=-(2**31), le=2**31 - 1)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class SyncCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: UUID
 
 
 class SyncRead(BaseModel):

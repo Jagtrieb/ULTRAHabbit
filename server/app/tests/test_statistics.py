@@ -21,6 +21,11 @@ def test_statistics():
     assert stats.priority_distribution == {0: 1, 1: 0, 2: 2, 3: 0}
 
 
+def test_legacy_priority_is_counted_separately():
+    stats = get_board_statistics([Task(priority=5, status=False)])
+    assert stats.priority_distribution == {0: 0, 1: 0, 2: 0, 3: 0, 5: 1}
+
+
 @pytest.mark.parametrize("top", [top_by_sort, top_by_bst])
 @pytest.mark.parametrize("n", [1, 3, 6, 10])
 def test_top_preserves_order_for_equal_priorities(top, n):

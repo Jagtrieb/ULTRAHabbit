@@ -1,0 +1,9 @@
+*
+!app/
+app/*
+!app/requirements.txt
+!app/src/
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/.DS_Store

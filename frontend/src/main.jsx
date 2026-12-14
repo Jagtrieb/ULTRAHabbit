@@ -5,7 +5,6 @@ import { Admin, Board } from './board.jsx';
 import { ArticleForm, Auth, Modal, Notice } from './forms.jsx';
 import { Statistics } from './statistics.jsx';
 import { TaskImport } from './TaskImport.jsx';
-import { appendSubtask, readSubtasks } from './subtasks.js';
 import './style.css';
 
 function NewBoard({ onCreated, onClose }) {
@@ -47,19 +46,14 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(null);
-  const [localSubtasks, setLocalSubtasks] = useState({});
   const [busy, setBusy] = useState(false);
   const viewId = selection;
-  const loadSequence = useRef(0);
+  const refreshBoard = useRef(null);
 
   function selectBoard(id) {
     select(id);
     setBoardQuery('');
   }
-
-  useEffect(() => {
-    setLocalSubtasks(profile?.id && viewId ? readSubtasks(profile.id, viewId) : {});
-  }, [profile?.id, viewId]);
 
   function handleError(failure) {
     if (failure.status === 401) onSessionExpired();
@@ -75,23 +69,6 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     return () => controller.abort();
   }, []);
 
-  async function loadBoard(id, signal) {
-    const sequence = ++loadSequence.current;
-    try {
-      const data = await loadBoardData(id, signal, boardQuery);
-      if (sequence === loadSequence.current) {
-        setError('');
-        setView(data);
-        setBoards((previous) => previous.map((board) => board.id === id ? data.board : board));
-      }
-    } catch (failure) {
-      if (sequence === loadSequence.current) {
-        if (failure.status === 404) setView(null);
-        handleError(failure);
-      }
-    }
-  }
-
   useEffect(() => {
     setView(null);
     setError('');
@@ -100,24 +77,46 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
 
   useEffect(() => {
     if (!viewId) return;
-    const controller = new AbortController();
-    const refresh = () => loadBoard(viewId, controller.signal);
+    let controller;
+    let timer;
+
+    async function refresh() {
+      // Saving a change can trigger a refresh before the next poll.
+      clearTimeout(timer);
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        const data = await loadBoardData(viewId, signal, boardQuery);
+        if (signal.aborted) return;
+        setError('');
+        setView(data);
+        setBoards((boards) => boards.map((board) => board.id === viewId ? data.board : board));
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (failure.status === 404) setView(null);
+        handleError(failure);
+      } finally {
+        if (!signal.aborted) timer = setTimeout(refresh, 12000);
+      }
+    }
+
+    refreshBoard.current = refresh;
     refresh();
-    const timer = setInterval(refresh, 12000);
     return () => {
-      ++loadSequence.current;
+      refreshBoard.current = null;
       controller.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [viewId, boardQuery]);
 
   async function withBoardRefresh(action) {
     try {
       const result = await action();
-      await loadBoard(viewId);
+      await refreshBoard.current?.();
       return result;
     } catch (failure) {
-      if (failure.status === 409 || failure.status === 404 || failure.taskSaved) await loadBoard(viewId);
+      if (failure.status === 409 || failure.status === 404 || failure.taskSaved) await refreshBoard.current?.();
       if (failure.status === 401) onSessionExpired();
       throw failure;
     }
@@ -144,6 +143,19 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function addSubtask(body) {
+    const { article, tasks } = modal;
+    const { parent, child } = await mutate(`/task/${article.id}/subtasks`, 'POST', body, {
+      expected_usn: article.usn,
+    });
+    setModal({
+      ...modal,
+      article: { ...article, ...parent },
+      tasks: [child, ...tasks.filter((task) => task.id !== child.id)],
+    });
+    return child;
   }
 
   function saveArticle(body, tagIds) {
@@ -230,8 +242,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
           </div>
         </div>
         <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move} onStatusChange={changeStatus}
-          onQueryChange={setBoardQuery}
-          localSubtasks={localSubtasks}
+          onQueryChange={setBoardQuery} timeZone={profile.timezone}
           onEdit={openArticle}
           onCreate={(stageId) => openArticle(null, stageId)} />
       </>}
@@ -255,12 +266,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
       <Admin view={view} stages={stages} mutate={mutate} onCreateTag={createTag} onClose={() => setModal(null)} />}
     {modal?.type === 'article' && view && <ArticleForm key={modal.clientId ?? modal.article.id}
       article={modal.article} stageId={modal.stageId} stages={stages} tags={view.tags} onCreateTag={createTag}
-      tasks={modal.tasks} subtasks={localSubtasks[modal.article?.id]}
-      onAddSubtask={profile?.id && modal.article ? (title) => {
-        const id = modal.article.id;
-        const children = appendSubtask(profile.id, view.board.id, id, title);
-        setLocalSubtasks((previous) => ({ ...previous, [id]: children }));
-      } : undefined}
+      tasks={modal.tasks} onAddSubtask={addSubtask}
       onClose={() => setModal(null)}
       onSave={saveArticle}
       onDelete={() => mutate(`/task/${modal.article.id}`, 'DELETE', undefined, { expected_usn: modal.article.usn })} />}

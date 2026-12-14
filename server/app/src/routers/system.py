@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from routers.dependencies import DB
+from src.routers.dependencies import DB
 
 router = APIRouter()
 

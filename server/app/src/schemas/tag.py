@@ -1,20 +1,18 @@
 from typing import Annotated
-from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, field_validator
 
-from src.schemas.sync import DatabaseId, PartialUpdate, SyncRead
+from src.schemas.sync import DatabaseId, PartialUpdate, SyncCreate, SyncRead
 
 
 def lowercase_name(value: object) -> object:
-    return value.lower() if isinstance(value, str) else value
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 TagName = Annotated[str, StringConstraints(min_length=1, max_length=50), BeforeValidator(lowercase_name)]
 
 
-class TagCreate(BaseModel):
-    client_id: UUID
+class TagCreate(SyncCreate):
     name: TagName
 
 
@@ -33,6 +31,8 @@ class TaskTagCreate(BaseModel):
 
 
 class TaskTagsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     tag_ids: list[DatabaseId]
 
 

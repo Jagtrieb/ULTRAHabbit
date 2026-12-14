@@ -1,15 +1,17 @@
 from datetime import datetime
-from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, FiniteFloat, field_validator
 
-from src.schemas.sync import DatabaseId, DatabaseInteger, PartialUpdate, SyncRead
+from src.schemas.sync import DatabaseId, PartialUpdate, SyncCreate, SyncRead, Title
 
 
-class TaskCreate(BaseModel):
-    client_id: UUID
+class SubtaskCreate(SyncCreate):
+    title: Title
+
+
+class TaskCreate(SyncCreate):
     category_id: DatabaseId
-    title: str = Field(min_length=1, max_length=200)
+    title: Title
     description: str = ""
     priority: int = Field(default=0, ge=0, le=3)
     status: bool = False
@@ -20,10 +22,10 @@ class TaskCreate(BaseModel):
 
 class TaskUpdate(PartialUpdate):
     category_id: DatabaseId | None = None
-    title: str | None = Field(default=None, min_length=1, max_length=200)
+    title: Title | None = None
     description: str | None = None
     status: bool | None = None
-    priority: int | None = Field(default=0, ge=0, le=3)
+    priority: int | None = Field(default=None, ge=0, le=3)
     position: FiniteFloat | None = None
     deadline: AwareDatetime | None = None
     dependency_ids: list[DatabaseId] = Field(default_factory=list)
@@ -42,3 +44,8 @@ class TaskRead(SyncRead):
     position: float
     deadline: datetime | None
     dependency_ids: list[int] = Field(default_factory=list)
+
+
+class SubtaskRead(BaseModel):
+    parent: TaskRead
+    child: TaskRead

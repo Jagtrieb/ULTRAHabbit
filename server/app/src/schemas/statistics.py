@@ -1,9 +1,4 @@
-from typing import Annotated
-
 from pydantic import BaseModel, Field, NonNegativeInt
-
-
-Priority = Annotated[int, Field(ge=0, le=3)]
 
 
 class StatisticsRead(BaseModel):
@@ -11,4 +6,4 @@ class StatisticsRead(BaseModel):
     completed: NonNegativeInt
     uncompleted: NonNegativeInt
     completion_rate: float = Field(ge=0, le=100)
-    priority_distribution: dict[Priority, NonNegativeInt]
+    priority_distribution: dict[int, NonNegativeInt]

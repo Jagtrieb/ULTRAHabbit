@@ -1,13 +1,15 @@
 from src.routers.dependencies import DB, CurrentUser
 
 from src.db.task_tags import replace_task_tags
-from src.db.tasks import get_task_by_id, list_tasks_by_user_id, create_task, update_task, delete_task
+from src.db.tasks import (
+    create_subtask, create_task, delete_task, get_task_by_id, list_tasks_by_user_id, update_task,
+)
 from src.db.errors import DependencyError, SyncConflictError
 
 from fastapi import APIRouter, HTTPException, Response
 
 from src.schemas.tag import TaskTagsUpdate
-from src.schemas.task import TaskRead, TaskCreate, TaskUpdate
+from src.schemas.task import SubtaskCreate, SubtaskRead, TaskRead, TaskCreate, TaskUpdate
 
 router = APIRouter(prefix="/task", tags=["tasks"])
 
@@ -22,6 +24,25 @@ def get_task(db: DB, user: CurrentUser, task_id: int):
     if task is None:
         raise HTTPException(404, "No such task for this user")
     return task
+
+@router.post("/{task_id}/subtasks", status_code=201, response_model=SubtaskRead)
+def add_subtask(
+    db: DB, user: CurrentUser, task_id: int, body: SubtaskCreate, expected_usn: int, response: Response
+):
+    try:
+        result = create_subtask(db, task_id, body, owner_id=user.id, expected_usn=expected_usn)
+        if result is None:
+            raise HTTPException(404, "No such task")
+        parent, child, created = result
+        db.commit()
+    except (DependencyError, SyncConflictError) as e:
+        db.rollback()
+        message = str(e) if isinstance(e, DependencyError) else "Задача изменилась. Откройте её заново."
+        raise HTTPException(409, {"dependency": message}) from e
+    if not created:
+        response.status_code = 200
+    return SubtaskRead(parent=parent, child=child)
+
 
 @router.put("/{task_id}/tags", status_code=204)
 def update_task_tags(
@@ -54,7 +75,7 @@ def create_new_task(db: DB, user: CurrentUser, body: TaskCreate, response: Respo
         db.rollback()
         raise HTTPException(409, str(e))
     if not created:
-            response.status_code = 200
+        response.status_code = 200
     return task
 
 @router.patch("/{task_id}", status_code=200, response_model=TaskRead)

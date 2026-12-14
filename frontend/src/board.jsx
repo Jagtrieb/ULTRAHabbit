@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { Modal, Notice, TagCreator } from './forms.jsx';
 import { priorityLabel, priorityLabels } from './priorities.js';
+import { isBlocked } from './dependencies.js';
 
-const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
 const emptyQuery = {
   search: '', search_algorithm: 'linear', status: '', priority: [], tag_id: [],
   deadline_from: '', deadline_to: '', sort_by: '', sort_algorithm: 'merge', order: 'asc',
 };
 
-function BoardControls({ tags, onQueryChange, busy }) {
+function BoardControls({ tags, onQueryChange, busy, timeZone }) {
   const [fields, setFields] = useState(emptyQuery);
   const [expanded, setExpanded] = useState(false);
   const filterCount = [fields.status, fields.priority.length, fields.tag_id.length, fields.deadline_from, fields.deadline_to]
@@ -85,7 +85,7 @@ function BoardControls({ tags, onQueryChange, busy }) {
         <option value="quick">Быстрая</option>
         <option value="insertion">Вставками</option>
       </select></label>
-      <label>Срок с<input type="date" max={fields.deadline_to || undefined} {...field('deadline_from')} /></label>
+      <label>Срок с ({timeZone})<input type="date" max={fields.deadline_to || undefined} {...field('deadline_from')} /></label>
       <label>Срок по<input type="date" min={fields.deadline_from || undefined} {...field('deadline_to')} /></label>
       <fieldset className="tag-list">
         <legend>Приоритеты</legend>
@@ -99,10 +99,12 @@ function BoardControls({ tags, onQueryChange, busy }) {
   </form>;
 }
 
-export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, onStatusChange, onQueryChange, busy }) {
+export function Board({ view, stages, onEdit, onCreate, onMove, onStatusChange, onQueryChange, busy, timeZone }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
   const now = Date.now();
+  const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric', timeZone });
+  const blockedIds = view.blocked_task_ids && new Set(view.blocked_task_ids);
   const tagNames = new Map(view.tags.map((tag) => [tag.id, tag.name]));
   const tasksById = new Map(view.tasks.map((task) => [task.id, task]));
   const byStage = new Map(stages.map((stage) => [stage.id, []]));
@@ -111,7 +113,7 @@ export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, o
   }
 
   return <>
-    <BoardControls tags={view.tags} onQueryChange={onQueryChange} busy={busy} />
+    <BoardControls tags={view.tags} onQueryChange={onQueryChange} busy={busy} timeZone={timeZone} />
     {view.filtered && <p className="query-summary" role="status">
       {view.tasks.length ? `Найдено задач на доске: ${view.tasks.length}` : 'По этим условиям ничего не найдено.'}
     </p>}
@@ -139,7 +141,7 @@ export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, o
             const overdue = !article.status && deadline && deadline.getTime() < now;
             const state = article.status ? 'completed' : overdue ? 'overdue' : undefined;
             const dependencies = article.dependency_ids ?? [];
-            const blocked = dependencies.some((id) => tasksById.get(id)?.status === false);
+            const blocked = !article.status && isBlocked(article, tasksById, blockedIds);
             return <div key={article.id} className="card-wrapper">
               <input className="task-checkbox" type="checkbox" checked={article.status} disabled={busy || blocked}
                 aria-label={`Задача «${article.title}» выполнена`}
@@ -158,7 +160,7 @@ export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, o
                   <span className="priority-badge" data-priority={article.priority}>
                     {priorityLabel(article.priority)}
                   </span>
-                  {deadline && <time dateTime={article.deadline}>
+                  {deadline && <time dateTime={article.deadline} title={timeZone}>
                     {overdue && 'Просрочено · '}{formatDate.format(deadline)}
                   </time>}
                 </span>
@@ -166,14 +168,13 @@ export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, o
                   {article.tag_ids.map((id) =>
                     <span className="tag-badge" key={id}>#{tagNames.get(id) ?? id}</span>)}
                 </span>}
+                {blocked && <span className="card-subtask">Сначала завершите связанные задачи.</span>}
                 {dependencies.map((id) => {
                   const task = tasksById.get(id);
                   return <span className="card-subtask" key={id}>
                     {task ? (task.status ? '✓ ' : 'Сначала — ') + task.title : `Задача #${id} скрыта фильтром`}
                   </span>;
                 })}
-                {(localSubtasks[article.id] ?? []).map((child) =>
-                  <span className="card-subtask" key={child.id}>{child.title}</span>)}
               </button>
             </div>;
           })}

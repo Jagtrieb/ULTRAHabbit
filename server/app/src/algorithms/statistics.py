@@ -11,22 +11,17 @@ def top_by_sort(tasks: list[Task], n: int) -> list[Task]:
 def get_board_statistics(tasks: list[Task]) -> StatisticsRead:
     total = len(tasks)
     completed = 0
-    uncompleted = 0
-    completion_rate = 0.0
     priority_distribution = {i: 0 for i in range(4)}
-
-    if total != 0:
-        for task in tasks:
-            if task.status:
-                completed += 1
-            priority_distribution[task.priority] += 1
-        uncompleted = total - completed
-        completion_rate = round(completed / total * 100, 2)
+    for task in tasks:
+        if task.status:
+            completed += 1
+        priority = task.priority
+        priority_distribution[priority] = priority_distribution.get(priority, 0) + 1
 
     return StatisticsRead(
         total=total,
         completed=completed,
-        uncompleted=uncompleted,
-        completion_rate=completion_rate,
+        uncompleted=total - completed,
+        completion_rate=round(completed / total * 100, 2) if total else 0,
         priority_distribution=priority_distribution
     )

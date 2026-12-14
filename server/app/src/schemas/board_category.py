@@ -1,19 +1,21 @@
-from uuid import UUID
+from typing import Annotated
 
-from pydantic import BaseModel, Field, FiniteFloat, field_validator
+from pydantic import FiniteFloat, StringConstraints, field_validator
 
-from src.schemas.sync import DatabaseId, PartialUpdate, SyncRead
+from src.schemas.sync import DatabaseId, PartialUpdate, SyncCreate, SyncRead
 
 
-class BoardCategoryCreate(BaseModel):
-    client_id: UUID
+CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class BoardCategoryCreate(SyncCreate):
     board_id: DatabaseId
-    name: str = Field(min_length=1, max_length=100)
+    name: CategoryName
     position: FiniteFloat
 
 
 class BoardCategoryUpdate(PartialUpdate):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
+    name: CategoryName | None = None
     position: FiniteFloat | None = None
 
     _reject_null = field_validator("name", "position")(PartialUpdate.reject_null)

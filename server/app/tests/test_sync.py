@@ -45,16 +45,16 @@ class SyncTests(unittest.TestCase):
         with self.open_session() as db:
             owner = create_user(db, username="owner", email="owner@example.com", password_hash="hash")
             other = create_user(db, username="other", email="other@example.com", password_hash="hash")
-            board = boards.create_board(db, owner.id, BoardCreate(client_id=uuid4(), name="Work"))
-            category = board_categories.create_board_category(
+            board, _ = boards.create_board(db, owner.id, BoardCreate(client_id=uuid4(), name="Work"))
+            category, _ = board_categories.create_board_category(
                 db, owner.id, BoardCategoryCreate(
                     client_id=uuid4(), board_id=board.id, name="Review", position=0,
                 ),
             )
-            task = tasks.create_task(db, owner.id, TaskCreate(
+            task, _ = tasks.create_task(db, owner.id, TaskCreate(
                 client_id=uuid4(), category_id=category.id, title="Paper", position=0,
             ))
-            tag = tags.create_tag(db, owner.id, TagCreate(client_id=uuid4(), name="First"))
+            tag, _ = tags.create_tag(db, owner.id, TagCreate(client_id=uuid4(), name="First"))
             db.commit()
             return owner.id, other.id, board.id, task.id, tag.id
 

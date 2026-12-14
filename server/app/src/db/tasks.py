@@ -4,13 +4,13 @@ from sqlalchemy.orm import Session
 from src.algorithms.dependencies import creates_cycle
 from src.db.board_categories import get_board_category_by_id
 from src.db.boards import list_tasks_by_board_id
-from src.db.errors import DependencyError
+from src.db.errors import DependencyError, SyncConflictError
 from src.db.sync import (
     create_record, get_record, list_records, lock_owner, require_version,
     soft_delete_records, update_record,
 )
 from src.models import Task, TaskDependency
-from src.schemas.task import TaskCreate, TaskUpdate
+from src.schemas.task import SubtaskCreate, TaskCreate, TaskUpdate
 
 
 def validate_dependencies(
@@ -21,9 +21,9 @@ def validate_dependencies(
     tasks = list_tasks_by_board_id(db, board_id, owner_id=owner_id)
     graph = {task.id: task.dependency_ids for task in tasks}
     if not set(ids).issubset(graph):
-        raise DependencyError("Select existing task from this board")
+        raise DependencyError("Выберите задачу с этой доски.")
     if task_id is not None and creates_cycle(graph, task_id, ids):
-        raise DependencyError("This dependency creates sycle")
+        raise DependencyError("Эта зависимость создаёт цикл.")
     return sorted(set(ids))
 
 
@@ -34,7 +34,7 @@ def require_completed(db: Session, owner_id: int, ids: list[int]) -> None:
         Task.user_id == owner_id, Task.id.in_(ids), Task.status.is_(False), Task.deleted_at.is_(None)
     ).limit(1))
     if title is not None:
-        raise DependencyError(f"Finish «{title}» before finishing this task")
+        raise DependencyError(f"Сначала завершите задачу «{title}».")
 
 
 def dependents(owner_id: int, task_id: int):
@@ -57,6 +57,30 @@ def create_task(db: Session, owner_id: int, data: TaskCreate) -> tuple[Task, boo
 
 def get_task_by_id(db: Session, task_id: int, *, owner_id: int) -> Task | None:
     return get_record(db, Task, task_id, owner_id)
+
+
+def create_subtask(
+    db: Session, task_id: int, data: SubtaskCreate, *, owner_id: int, expected_usn: int
+) -> tuple[Task, Task, bool] | None:
+    lock_owner(db, owner_id)
+    parent = get_task_by_id(db, task_id, owner_id=owner_id)
+    if parent is None:
+        return None
+    if parent.status:
+        raise DependencyError("Сначала снимите отметку о выполнении с основной задачи.")
+
+    child, created = create_record(db, Task, owner_id, data.client_id, {
+        "category_id": parent.category_id, "title": data.title, "position": 0,
+    })
+    if not created:
+        if child.id not in parent.dependency_ids:
+            raise SyncConflictError("Task client_id is already in use")
+        return parent, child, False
+
+    require_version(parent, expected_usn)
+    # A new task has no dependencies, so linking it cannot create a cycle.
+    update_record(db, parent, {"dependency_ids": [*parent.dependency_ids, child.id]})
+    return parent, child, True
 
 
 def list_tasks_by_user_id(
@@ -82,18 +106,19 @@ def update_task(
             old = get_board_category_by_id(db, task.category_id, owner_id=owner_id)
             if old.board_id != category.board_id:
                 if task.dependency_ids or db.scalar(dependents(owner_id, task_id).limit(1)) is not None:
-                    raise DependencyError("Delete task's dependencies before moving to another board")
+                    raise DependencyError("Перед переносом на другую доску удалите связи задачи.")
         if "dependency_ids" in changes:
             changes["dependency_ids"] = validate_dependencies(
                 db, owner_id, category.board_id, data.dependency_ids, task_id
             )
 
     if changes.get("status", task.status):
-        require_completed(db, owner_id, changes.get("dependency_ids", task.dependency_ids))
+        # A completion request must respect both existing and newly added dependencies.
+        require_completed(db, owner_id, task.dependency_ids + changes.get("dependency_ids", []))
     elif task.status:
         title = db.scalar(dependents(owner_id, task_id).where(Task.status.is_(True)).limit(1))
         if title is not None:
-            raise DependencyError(f"Unset Finish for «{title}» first.")
+            raise DependencyError(f"Сначала снимите отметку о выполнении с задачи «{title}».")
     return update_record(db, task, changes)
 
 

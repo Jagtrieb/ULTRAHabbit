@@ -103,12 +103,20 @@ def test_board_boundary_and_stage_deletion(db):
         client_id=uuid4(), board_id=first.board_id, name="Next", position=1
     ))
     a = add(db, first)
-    b = add(db, second, a.id)
+    b = add(db, second)
+    snapshot = current_usn(db, 1)
+    edit(db, b, dependency_ids=[a.id])
+    with pytest.raises(SyncConflictError):
+        delete_board_category(db, first.id, owner_id=1, base_usn=snapshot)
+    assert a.deleted_at is None and b.dependency_ids == [a.id]
+    assert current_usn(db, 1) == snapshot + 1
     with pytest.raises(DependencyError):
         add(db, other, a.id)
     for task in (a, b):
         with pytest.raises(DependencyError):
             edit(db, task, category_id=other.id)
-    delete_board_category(db, first.id, owner_id=1, base_usn=current_usn(db, 1))
+    snapshot = current_usn(db, 1)
+    add(db, other)  # An unrelated change must not block deletion.
+    delete_board_category(db, first.id, owner_id=1, base_usn=snapshot)
     assert b.dependency_ids == []
     edit(db, b, status=True)
