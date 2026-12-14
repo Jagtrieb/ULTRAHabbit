@@ -65,6 +65,32 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
     }
   }
 
+  function moveStage(index, offset) {
+    const stage = stages[index];
+    const ordered = stages.filter((item) => item.id !== stage.id);
+    const target = index + offset;
+    const previous = ordered[target - 1]?.position;
+    const next = ordered[target]?.position;
+    const position = previous === undefined ? next - 1
+      : next === undefined ? previous + 1
+        : previous / 2 + next / 2;
+    const updatePosition = (item, value) =>
+      mutate(`/stages/${item.id}`, 'PATCH', { position: value }, { expected_usn: item.usn });
+
+    run(async () => {
+      if (Number.isFinite(position) && position > (previous ?? -Infinity) && position < (next ?? Infinity)) {
+        await updatePosition(stage, position);
+        return;
+      }
+
+      // Older boards can have identical positions from the numeric order field.
+      ordered.splice(target, 0, stage);
+      for (const [order, item] of ordered.entries()) {
+        if (item.position !== order) await updatePosition(item, order);
+      }
+    });
+  }
+
   return <Modal title={shareOnly ? "Поделиться доской" : "Управление доской"} onClose={() => !busy && onClose()}>
     <div className="fields">
       {!shareOnly && <>
@@ -78,15 +104,20 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
       </form>
       <section className="settings-section">
         <h3>Этапы публикации</h3>
-        {stages.map((stage) => <form key={`${stage.id}:${stage.usn}`} className="stage-form" onSubmit={(event) => {
+        {stages.map((stage, index) => <form key={stage.id} className="stage-form" onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
           const name = fields.get('name').trim();
-          if (name) run(() => mutate(`/stages/${stage.id}`, 'PATCH', { name, position: Number(fields.get('position')) },
+          if (name) run(() => mutate(`/stages/${stage.id}`, 'PATCH', { name },
             { expected_usn: stage.usn }));
         }}>
-          <label>Название<input name="name" defaultValue={stage.name} required maxLength={100} /></label>
-          <label>Порядок<input name="position" type="number" step="any" defaultValue={stage.position} required /></label>
+          <label>Название<input key={stage.name} name="name" defaultValue={stage.name} required maxLength={100} /></label>
+          <div className="stage-order" role="group" aria-label={`Порядок этапа «${stage.name}»`}>
+            <button type="button" disabled={busy || index === 0} onClick={() => moveStage(index, -1)}
+              aria-label={`Поднять этап «${stage.name}»`} title="Поднять">↑</button>
+            <button type="button" disabled={busy || index === stages.length - 1} onClick={() => moveStage(index, 1)}
+              aria-label={`Опустить этап «${stage.name}»`} title="Опустить">↓</button>
+          </div>
           <button type="submit" disabled={busy}>Сохранить</button>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             if (confirming !== stage.id) { setConfirming(stage.id); return; }
