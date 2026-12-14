@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { loadBoardData, request } from './api.js';
 import { Admin, Board } from './board.jsx';
 import { ArticleForm, Auth, Modal, Notice } from './forms.jsx';
-import { appendSubtask, groupSubtasks, readSubtasks } from './subtasks.js';
+import { Statistics } from './statistics.jsx';
+import { appendSubtask, readSubtasks } from './subtasks.js';
 import './style.css';
 
 function NewBoard({ onCreated, onClose }) {
@@ -131,6 +132,19 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     return mutate('/tag', 'POST', { name, client_id: crypto.randomUUID() });
   }
 
+  async function openArticle(article, stageId) {
+    setBusy(true);
+    try {
+      // The dependency picker needs the entire board, including filtered-out tasks.
+      const { tasks } = view.filtered ? await loadBoardData(viewId) : view;
+      setModal({ type: 'article', article, stageId, tasks, clientId: article?.client_id ?? crypto.randomUUID() });
+    } catch (failure) {
+      handleError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function saveArticle(body, tagIds) {
     const { article, clientId } = modal;
     const previous = article?.tag_ids ?? [];
@@ -178,23 +192,17 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
   }
 
   async function changeStatus(article, status) {
-  setBusy(true);
-  try {
-    await mutate(
-      `/task/${article.id}`,
-      'PATCH',
-      { status },
-      { expected_usn: article.usn }
-    );
-  } catch (failure) {
-    setError(failure.message);
-  } finally {
-    setBusy(false);
+    setBusy(true);
+    try {
+      await mutate(`/task/${article.id}`, 'PATCH', { status }, { expected_usn: article.usn });
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
   }
-}
 
   const stages = view ? [...view.categories].sort((a, b) => a.position - b.position || a.id - b.id) : [];
-  const { childrenByTask, hiddenTaskIds } = groupSubtasks(view?.tasks ?? [], localSubtasks);
   return <>
     <header className="topbar">
       <a className="brand" href="/">ULTRApublisher</a>
@@ -214,13 +222,16 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
       {view && <>
         <div className="board-heading">
           <div><h1>{view.board.name}</h1>{view.board.description && <p className="muted">{view.board.description}</p>}</div>
-          <button onClick={() => setModal({ type: 'admin' })}>Управление</button>
+          <div className="actions">
+            <button disabled={busy} onClick={() => setModal({ type: 'stats' })}>Статистика</button>
+            <button onClick={() => setModal({ type: 'admin' })}>Управление</button>
+          </div>
         </div>
         <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move} onStatusChange={changeStatus}
           onQueryChange={setBoardQuery}
-          childrenByTask={childrenByTask} hiddenTaskIds={hiddenTaskIds}
-          onEdit={(article) => setModal({ type: 'article', article })}
-          onCreate={(stageId) => setModal({ type: 'article', stageId, clientId: crypto.randomUUID() })} />
+          localSubtasks={localSubtasks}
+          onEdit={openArticle}
+          onCreate={(stageId) => openArticle(null, stageId)} />
       </>}
       {!view && !error && !viewId && profile && <div className="surface empty">
         <h1>Ваши доски</h1>
@@ -233,12 +244,13 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
       selectBoard(board.id);
       setModal(null);
     }} />}
+    {modal?.type === 'stats' && view &&
+      <Statistics boardId={view.board.id} onClose={() => setModal(null)} />}
     {modal?.type === 'admin' && view &&
       <Admin view={view} stages={stages} mutate={mutate} onCreateTag={createTag} onClose={() => setModal(null)} />}
     {modal?.type === 'article' && view && <ArticleForm key={modal.clientId ?? modal.article.id}
       article={modal.article} stageId={modal.stageId} stages={stages} tags={view.tags} onCreateTag={createTag}
-      subtasks={childrenByTask.get(modal.article?.id)}
-      onOpenSubtask={(article) => setModal({ type: 'article', article })}
+      tasks={modal.tasks} subtasks={localSubtasks[modal.article?.id]}
       onAddSubtask={profile?.id && modal.article ? (title) => {
         const id = modal.article.id;
         const children = appendSubtask(profile.id, view.board.id, id, title);

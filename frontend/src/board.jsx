@@ -99,14 +99,15 @@ function BoardControls({ tags, onQueryChange, busy }) {
   </form>;
 }
 
-export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, onStatusChange, onQueryChange, busy }) {
+export function Board({ view, stages, localSubtasks, onEdit, onCreate, onMove, onStatusChange, onQueryChange, busy }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
   const now = Date.now();
   const tagNames = new Map(view.tags.map((tag) => [tag.id, tag.name]));
+  const tasksById = new Map(view.tasks.map((task) => [task.id, task]));
   const byStage = new Map(stages.map((stage) => [stage.id, []]));
   for (const task of view.tasks) {
-    if (!hiddenTaskIds.has(task.id)) byStage.get(task.category_id)?.push(task);
+    byStage.get(task.category_id)?.push(task);
   }
 
   return <>
@@ -137,11 +138,13 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
             const deadline = article.deadline ? new Date(article.deadline) : null;
             const overdue = !article.status && deadline && deadline.getTime() < now;
             const state = article.status ? 'completed' : overdue ? 'overdue' : undefined;
+            const dependencies = article.dependency_ids ?? [];
+            const blocked = dependencies.some((id) => tasksById.get(id)?.status === false);
             return <div key={article.id} className="card-wrapper">
-              <input className="task-checkbox" type="checkbox" checked={article.status} disabled={busy}
+              <input className="task-checkbox" type="checkbox" checked={article.status} disabled={busy || blocked}
                 aria-label={`Задача «${article.title}» выполнена`}
                 onChange={(event) => onStatusChange(article, event.target.checked)} />
-              <button className="card" data-state={state} type="button" draggable={!busy}
+              <button className="card" data-state={state} type="button" disabled={busy} draggable={!busy}
                 onDragStart={(event) => {
                   event.dataTransfer.setData('text/plain', String(article.id));
                   event.dataTransfer.effectAllowed = 'move';
@@ -163,13 +166,19 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
                   {article.tag_ids.map((id) =>
                     <span className="tag-badge" key={id}>#{tagNames.get(id) ?? id}</span>)}
                 </span>}
-                {(childrenByTask.get(article.id) ?? []).map((child) =>
+                {dependencies.map((id) => {
+                  const task = tasksById.get(id);
+                  return <span className="card-subtask" key={id}>
+                    {task ? (task.status ? '✓ ' : 'Сначала — ') + task.title : `Задача #${id} скрыта фильтром`}
+                  </span>;
+                })}
+                {(localSubtasks[article.id] ?? []).map((child) =>
                   <span className="card-subtask" key={child.id}>{child.title}</span>)}
               </button>
             </div>;
           })}
         </div>
-        <button className="add" type="button" onClick={() => onCreate(stage.id)}>+ Добавить статью</button>
+        <button className="add" type="button" disabled={busy} onClick={() => onCreate(stage.id)}>+ Добавить статью</button>
       </section>;
     })}
     {stages.length === 0 && <p className="muted">Добавьте этап в меню «Управление», чтобы создать статью.</p>}

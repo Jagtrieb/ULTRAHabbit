@@ -111,12 +111,14 @@ export function TagCreator({ tags, onCreate, onSelect, busy, setBusy }) {
   </>;
 }
 
-export function ArticleForm({ article, stageId, stages, tags, onCreateTag, subtasks = [], onAddSubtask, onOpenSubtask, onClose, onSave, onDelete }) {
+export function ArticleForm({ article, stageId, stages, tags, onCreateTag, tasks, subtasks = [], onAddSubtask, onClose, onSave, onDelete }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [subtaskError, setSubtaskError] = useState('');
   const [tagIds, setTagIds] = useState(article?.tag_ids ?? []);
+  const choices = tasks.filter((task) => task.id !== article?.id);
+  const previous = article?.dependency_ids ?? [];
   function selectTag(id, selected) {
     setTagIds((previous) => selected
       ? [...new Set([...previous, id])]
@@ -157,6 +159,10 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, subta
         if (body[key] === article[key]) delete body[key];
       }
     }
+    const ids = data.getAll('dependency_id').map(Number);
+    if (ids.length !== previous.length || ids.some((id) => !previous.includes(id))) {
+      body.dependency_ids = ids;
+    }
     run(() => onSave(body, tagIds));
   }
   return <Modal title={article ? 'Редактировать статью' : 'Новая статья'} onClose={() => !busy && onClose()}>
@@ -173,6 +179,17 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, subta
           <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label>Дата и время публикации<input type="datetime-local" name="deadline" defaultValue={localDateTime(article?.deadline)} /></label>
+      {choices.length > 0 && <fieldset className="tag-picker" disabled={busy}>
+        <legend>Зависимости</legend>
+        <div className="dependency-list">
+          {choices.map((task) => <label key={task.id} className="tag-choice">
+            <input type="checkbox" name="dependency_id" value={task.id}
+              defaultChecked={previous.includes(task.id)} />
+            <span>#{task.id} {task.title}{task.status && ' · выполнено'}</span>
+          </label>)}
+        </div>
+        <p className="muted">Сначала нужно завершить все выбранные задачи.</p>
+      </fieldset>}
       <fieldset className="tag-picker" disabled={busy}>
         <legend>Теги</legend>
         <div className="tag-list">
@@ -199,11 +216,7 @@ export function ArticleForm({ article, stageId, stages, tags, onCreateTag, subta
     {article && <section className="settings-section subtasks">
       <h3>Подзадачи</h3>
       {subtasks.length > 0 && <ul>
-        {subtasks.map((child) => <li key={child.id}>
-          {typeof child.id === 'number'
-            ? <button type="button" className="quiet" onClick={() => onOpenSubtask(child)}>{child.title}</button>
-            : child.title}
-        </li>)}
+        {subtasks.map((child) => <li key={child.id}>{child.title}</li>)}
       </ul>}
       {onAddSubtask && <>
       <p className="muted">Новые подзадачи сохраняются в этом браузере.</p>
