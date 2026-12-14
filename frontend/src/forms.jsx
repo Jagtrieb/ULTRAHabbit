@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { request } from './api.js';
+import { priorityLabel, priorityLabels } from './priorities.js';
 
 export function Notice({ children }) {
   return children ? <p className="notice" role="alert">{children}</p> : null;
@@ -93,10 +94,12 @@ export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubt
       return;
     }
     const deadline = data.get('deadline');
+    const priority = Number(data.get('priority'));
     run(() => onSave({
       title,
       description: data.get('description').trim(),
       category_id: Number(data.get('category_id')),
+      ...(priority !== article?.priority && { priority }),
       deadline: deadline ? new Date(deadline).toISOString() : null,
     }));
   }
@@ -106,6 +109,12 @@ export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubt
       <label>Описание<textarea name="description" rows={4} defaultValue={article?.description} /></label>
       <label>Этап<select name="category_id" defaultValue={article?.category_id ?? stageId} required>
         {stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
+      </select></label>
+      <label>Приоритет<select name="priority" defaultValue={article?.priority ?? 0} required>
+        {article && !Object.hasOwn(priorityLabels, article.priority) &&
+          <option value={article.priority}>{priorityLabel(article.priority)}</option>}
+        {Object.entries(priorityLabels).map(([value, label]) =>
+          <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label>Дата и время публикации<input type="datetime-local" name="deadline" defaultValue={localDateTime(article?.deadline)} /></label>
       <Notice>{error}</Notice>

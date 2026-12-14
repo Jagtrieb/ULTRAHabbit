@@ -83,7 +83,13 @@ textarea { resize: vertical; }
 .card[data-state="overdue"]:hover { background: #ffdad8; }
 .card[data-state="overdue"] time { color: #8c252c; background: #ffcaca; }
 .card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: .85rem; font-weight: 400; }
-.card time { justify-self: start; color: var(--accent); background: var(--accent-light); padding: .27rem .5rem; border-radius: 6px; font-size: .78rem; }
+.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.card time, .priority-badge { padding: .27rem .5rem; border-radius: 6px; font-size: .78rem; }
+.card time { color: var(--accent); background: var(--accent-light); }
+.priority-badge { background: #efeff2; color: #55545f; font-weight: 600; }
+.priority-badge[data-priority="1"] { background: #e1edff; color: #225398; }
+.priority-badge[data-priority="2"] { background: #ffedce; color: #87460a; }
+.priority-badge[data-priority="3"] { background: #ffd8dc; color: #971e32; }
 .card-subtask { border-left: 2px solid var(--border); padding-left: .55rem; color: var(--muted); font-size: .82rem; font-weight: 400; }
 .subtasks { margin-top: 1.15rem; }
 .subtasks ul { display: grid; gap: .45rem; margin: 0; padding-left: 1.15rem; }

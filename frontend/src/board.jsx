@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, Notice } from './forms.jsx';
 import { arrangeArticles } from './ordering.js';
 import { filterArticles, searchArticlesStub } from './articleFilters.js';
+import { priorityLabel } from './priorities.js';
 
 const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
 const emptyFilters = { tag: '', priority: '', from: '', to: '' };
@@ -65,8 +66,9 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
             </select></label>
             <label>Приоритет<select value={filters.priority} onChange={(event) => setFilters(stage.id, { ...filters, priority: event.target.value })}>
               <option value="">Любой приоритет</option>
-              {filters.priority && !priorities.includes(Number(filters.priority)) && <option>{filters.priority}</option>}
-              {priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+              {filters.priority && !priorities.includes(Number(filters.priority)) &&
+                <option value={filters.priority}>{priorityLabel(filters.priority)}</option>}
+              {priorities.map((priority) => <option key={priority} value={priority}>{priorityLabel(priority)}</option>)}
             </select></label>
             <label>Создана с<input type="date" value={filters.from} max={filters.to || undefined}
               onChange={(event) => setFilters(stage.id, { ...filters, from: event.target.value })} /></label>
@@ -94,9 +96,14 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
                 onClick={() => onEdit(article)}>
                 <strong>{article.title}</strong>
                 {article.description && <span className="card-description">{article.description}</span>}
-                {deadline && <time dateTime={article.deadline}>
-                  {overdue && 'Просрочено · '}{formatDate.format(deadline)}
-                </time>}
+                <span className="card-meta">
+                  <span className="priority-badge" data-priority={article.priority}>
+                    {priorityLabel(article.priority)}
+                  </span>
+                  {deadline && <time dateTime={article.deadline}>
+                    {overdue && 'Просрочено · '}{formatDate.format(deadline)}
+                  </time>}
+                </span>
                 {(childrenByTask.get(article.id) ?? []).map((child) =>
                   <span className="card-subtask" key={child.id}>{child.title}</span>)}
               </button>
