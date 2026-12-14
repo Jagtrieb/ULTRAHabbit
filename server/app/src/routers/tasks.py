@@ -2,7 +2,7 @@ from src.routers.dependencies import DB, CurrentUser
 
 from src.db.task_tags import replace_task_tags
 from src.db.tasks import get_task_by_id, list_tasks_by_user_id, create_task, update_task, delete_task
-from src.db.errors import SyncConflictError
+from src.db.errors import DependencyError, SyncConflictError
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -47,6 +47,9 @@ def create_new_task(db: DB, user: CurrentUser, body: TaskCreate, response: Respo
             raise HTTPException(404, "No such category")
         task, created = result
         db.commit()
+    except DependencyError as e:
+        db.rollback()
+        raise HTTPException(409, {"dependency": str(e)}) from e
     except SyncConflictError as e:
         db.rollback()
         raise HTTPException(409, str(e))
@@ -62,6 +65,9 @@ def update_current_task(db: DB, user: CurrentUser, body: TaskUpdate, task_id: in
             db.rollback()
             raise HTTPException(404, "No such task")
         db.commit()
+    except DependencyError as e:
+        db.rollback()
+        raise HTTPException(409, {"dependency": str(e)}) from e
     except SyncConflictError as e:
         db.rollback()
         raise HTTPException(409, str(e))

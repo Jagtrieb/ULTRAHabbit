@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.db.errors import SyncConflictError
-from src.models import Board, BoardCategory, Tag, Task, TaskTag, User
+from src.models import Board, BoardCategory, Tag, Task, TaskDependency, TaskTag, User
 from src.models.sync import SyncedRecord
 from src.schemas.board import BoardRead
 from src.schemas.board_category import BoardCategoryRead
@@ -73,7 +73,6 @@ def list_records(
 def build_synced_tasks(
     db: Session, tasks: Sequence[Task], *, owner_id: int
 ) -> list[SyncedTask]:
-    """Attach active tag IDs to the owner's tasks, preserving order and tombstones."""
     task_ids = [task.id for task in tasks if task.deleted_at is None]
     tag_ids_by_task: dict[int, list[int]] = defaultdict(list)
     if task_ids:
@@ -99,7 +98,6 @@ def build_synced_tasks(
 
 
 def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncChanges | None:
-    """Read one account's delta and cursor. End the transaction to release the owner lock."""
     if not lock_owner(db, owner_id):
         return None
     cursor = current_usn(db, owner_id)
@@ -168,7 +166,19 @@ def soft_delete_records(
         validate_cursor(base_usn, current_usn(db, owner_id))
         if any(record.usn > base_usn for record in records):
             raise SyncConflictError("A record in the deletion has changed since the client's last sync")
+    deleted_ids = {row.id for row in records if isinstance(row, Task)}
+    if deleted_ids:
+        parents = list(db.scalars(
+            select(Task).join(TaskDependency, Task.id == TaskDependency.task_id)
+            .where(Task.user_id == owner_id, Task.id.not_in(deleted_ids),
+                   TaskDependency.depends_on_id.in_(deleted_ids))
+        ).unique())
+        for parent in parents:
+            parent.dependency_ids = [i for i in parent.dependency_ids if i not in deleted_ids]
+        affected = [*affected, *parents]
     deleted_at = datetime.now(timezone.utc)
     for record in records:
+        if isinstance(record, Task):
+            record.dependency_ids = []
         record.deleted_at = deleted_at
     version_records(db, owner_id, [*records, *affected])

@@ -1,10 +1,11 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Boolean, false
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 from src.models.sync import SyncedRecord
+from src.models.task_dependency import TaskDependency
 
 
 class Task(SyncedRecord, Base):
@@ -21,3 +22,15 @@ class Task(SyncedRecord, Base):
     priority: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     position: Mapped[float] = mapped_column(Float)
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dependency_links: Mapped[list[TaskDependency]] = relationship(
+        foreign_keys=[TaskDependency.task_id], order_by=TaskDependency.depends_on_id,
+        lazy="selectin", cascade="all, delete-orphan",
+    )
+
+    @property
+    def dependency_ids(self) -> list[int]:
+        return [link.depends_on_id for link in self.dependency_links]
+
+    @dependency_ids.setter
+    def dependency_ids(self, ids: list[int]) -> None:
+        self.dependency_links = [TaskDependency(depends_on_id=i) for i in ids]

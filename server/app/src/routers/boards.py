@@ -1,10 +1,12 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
+from src.algorithms.bst import top_by_bst
 from src.algorithms.filtering import filter_tasks
 from src.algorithms.searching import BinarySearch_tasks, LS_tasks
 from src.algorithms.sorting import insertion_sort, merge_sort, quick_hoare_sort
+from src.algorithms.statistics import get_board_statistics, top_by_sort
 from src.routers.dependencies import DB, CurrentUser
 
 from src.db.boards import (get_board_by_id, 
@@ -21,6 +23,8 @@ from src.db.sync import lock_owner, build_synced_tasks, current_usn
 from src.schemas.board import BoardRead, BoardCreate, BoardUpdate
 from src.schemas.board_content import ContentRead
 from src.schemas.task_filter import TaskFilter
+from src.schemas.statistics import StatisticsRead
+from src.schemas.task import TaskRead
 
 router = APIRouter(prefix="/board", tags=["boards"])
 
@@ -61,6 +65,29 @@ def get_board_content(db: DB, user: CurrentUser, board_id: int, criteria: Annota
         }
         result.tasks = sort[criteria.sort_algorithm](result.tasks, keys[criteria.sort_by], criteria.order == "desc")
     return result
+
+def _board_tasks(db: DB, user: CurrentUser, board_id: int):
+    board = get_board_by_id(db, board_id, owner_id=user.id)
+    if board is None:
+        raise HTTPException(404, "No such board for this user")
+    return list_tasks_by_board_id(db, board_id, owner_id=user.id)
+
+
+@router.get("/{board_id}/statistics", response_model=StatisticsRead)
+def get_stats(db: DB, user: CurrentUser, board_id: int):
+    return get_board_statistics(_board_tasks(db, user, board_id))
+
+
+@router.get("/{board_id}/top", response_model=list[TaskRead])
+def get_top_tasks(
+    db: DB, user: CurrentUser, board_id: int,
+    n: Annotated[int, Query(ge=1)] = 5, algorithm: Literal["sort", "bst"] = "sort",
+):
+    tasks = _board_tasks(db, user, board_id)
+    if algorithm == "bst":
+        return top_by_bst(tasks, n)
+    return top_by_sort(tasks, n)
+
 
 @router.get("/{board_id}", status_code=200, response_model=BoardRead)
 def get_board(db: DB, user: CurrentUser, board_id: int):

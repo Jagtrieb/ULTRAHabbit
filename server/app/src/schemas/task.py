@@ -15,6 +15,7 @@ class TaskCreate(BaseModel):
     status: bool = False
     position: FiniteFloat
     deadline: AwareDatetime | None = None
+    dependency_ids: list[DatabaseId] = Field(default_factory=list)
 
 
 class TaskUpdate(PartialUpdate):
@@ -25,6 +26,7 @@ class TaskUpdate(PartialUpdate):
     priority: int | None = Field(default=0, ge=0, le=3)
     position: FiniteFloat | None = None
     deadline: AwareDatetime | None = None
+    dependency_ids: list[DatabaseId] = Field(default_factory=list)
 
     _reject_null = field_validator(
         "category_id", "title", "description", "priority", "status", "position"
@@ -39,3 +41,4 @@ class TaskRead(SyncRead):
     priority: int
     position: float
     deadline: datetime | None
+    dependency_ids: list[int] = Field(default_factory=list)
