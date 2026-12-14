@@ -6,11 +6,12 @@ import { filterArticles, searchArticlesStub } from './articleFilters.js';
 const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
 const emptyFilters = { tag: '', priority: '', from: '', to: '' };
 
-export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, busy }) {
+export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, onStatusChange, busy }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
   const [query, setQuery] = useState('');
   const [filtersByStage, setFiltersByStage] = useState({});
+  const now = Date.now();
   const topLevelTasks = view.tasks.filter((article) => !hiddenTaskIds.has(article.id));
   const matches = searchArticlesStub(topLevelTasks, query);
   const tagNames = new Map((view.tags ?? []).map((tag) => [String(tag.id), tag.name]));
@@ -75,20 +76,32 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
           </div>
         </details>
         <div className="cards">
-          {articles.map((article) => <button key={article.id} className="card" type="button" draggable={!busy}
-            onDragStart={(event) => {
-              event.dataTransfer.setData('text/plain', String(article.id));
-              event.dataTransfer.effectAllowed = 'move';
-              setDragged(article);
-            }}
-            onDragEnd={() => { setDragged(null); setOver(null); }}
-            onClick={() => onEdit(article)}>
-            <strong>{article.title}</strong>
-            {article.description && <span className="card-description">{article.description}</span>}
-            {article.deadline && <time dateTime={article.deadline}>{formatDate.format(new Date(article.deadline))}</time>}
-            {(childrenByTask.get(article.id) ?? []).map((child) =>
-              <span className="card-subtask" key={child.id}>{child.title}</span>)}
-          </button>)}
+          {articles.map((article) => {
+            const deadline = article.deadline ? new Date(article.deadline) : null;
+            const overdue = !article.status && deadline && deadline.getTime() < now;
+            const state = article.status ? 'completed' : overdue ? 'overdue' : undefined;
+            return <div key={article.id} className="card-wrapper">
+              <input className="task-checkbox" type="checkbox" checked={article.status} disabled={busy}
+                aria-label={`Задача «${article.title}» выполнена`}
+                onChange={(event) => onStatusChange(article, event.target.checked)} />
+              <button className="card" data-state={state} type="button" draggable={!busy}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData('text/plain', String(article.id));
+                  event.dataTransfer.effectAllowed = 'move';
+                  setDragged(article);
+                }}
+                onDragEnd={() => { setDragged(null); setOver(null); }}
+                onClick={() => onEdit(article)}>
+                <strong>{article.title}</strong>
+                {article.description && <span className="card-description">{article.description}</span>}
+                {deadline && <time dateTime={article.deadline}>
+                  {overdue && 'Просрочено · '}{formatDate.format(deadline)}
+                </time>}
+                {(childrenByTask.get(article.id) ?? []).map((child) =>
+                  <span className="card-subtask" key={child.id}>{child.title}</span>)}
+              </button>
+            </div>;
+          })}
           {!articles.length && (hasFilters || query) && <p className="muted filter-empty">Ничего не найдено</p>}
         </div>
         <button className="add" type="button" onClick={() => onCreate(stage.id)}>+ Добавить статью</button>

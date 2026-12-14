@@ -125,6 +125,22 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
     }
   }
 
+  async function changeStatus(article, status) {
+  setBusy(true);
+  try {
+    await mutate(
+      `/task/${article.id}`,
+      'PATCH',
+      { status },
+      { expected_usn: article.usn }
+    );
+  } catch (failure) {
+    setError(failure.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
   const stages = view ? [...view.categories].sort((a, b) => a.position - b.position || a.id - b.id) : [];
   const { childrenByTask, hiddenTaskIds } = groupSubtasks(view?.tasks ?? [], localSubtasks);
   return <>
@@ -148,7 +164,7 @@ function Workspace({ profile, onLogout, onSessionExpired }) {
           <div><h1>{view.board.name}</h1>{view.board.description && <p className="muted">{view.board.description}</p>}</div>
           <button onClick={() => setModal({ type: 'admin' })}>Управление</button>
         </div>
-        <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move}
+        <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move} onStatusChange={changeStatus}
           childrenByTask={childrenByTask} hiddenTaskIds={hiddenTaskIds}
           onEdit={(article) => setModal({ type: 'article', article })}
           onCreate={(stageId) => setModal({ type: 'article', stageId, clientId: crypto.randomUUID() })} />

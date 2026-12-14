@@ -68,7 +68,20 @@ textarea { resize: vertical; }
 .filter-fields { display: grid; gap: .55rem; margin-top: .65rem; padding: .65rem; background: var(--white); border-radius: 9px; }
 .filter-fields input { min-width: 0; }
 .filter-empty { padding: .4rem; font-size: .85rem; }
-.card { display: grid; gap: .5rem; width: 100%; padding: .78rem; text-align: left; box-shadow: 0 1px 2px #2522380e; }
+.card-wrapper { position: relative; min-width: 0; }
+.task-checkbox {
+  position: absolute; top: .8rem; left: .75rem; width: 1.2rem; height: 1.2rem;
+  margin: 0; padding: 0; accent-color: #207348; cursor: pointer;
+}
+.task-checkbox:disabled { cursor: wait; }
+.card { display: grid; gap: .5rem; width: 100%; padding: .78rem .78rem .78rem 2.6rem; text-align: left; box-shadow: 0 1px 2px #2522380e; }
+.card[data-state="completed"] { background: #e2f5e8; border-color: #9ed5b0; }
+.card[data-state="completed"]:hover { background: #d3efdc; }
+.card[data-state="completed"] strong { color: #23603c; text-decoration: line-through; }
+.card[data-state="completed"] time { color: #205637; background: #c7e9d2; }
+.card[data-state="overdue"] { background: #ffe6e5; border-color: #efa6a2; }
+.card[data-state="overdue"]:hover { background: #ffdad8; }
+.card[data-state="overdue"] time { color: #8c252c; background: #ffcaca; }
 .card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: .85rem; font-weight: 400; }
 .card time { justify-self: start; color: var(--accent); background: var(--accent-light); padding: .27rem .5rem; border-radius: 6px; font-size: .78rem; }
 .card-subtask { border-left: 2px solid var(--border); padding-left: .55rem; color: var(--muted); font-size: .82rem; font-weight: 400; }
