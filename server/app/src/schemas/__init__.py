@@ -4,6 +4,7 @@ from src.schemas.board_category import BoardCategoryCreate, BoardCategoryRead, B
 from src.schemas.sync_changes import SyncChanges, SyncedTask
 from src.schemas.tag import TagCreate, TagRead, TagUpdate, TaskTagCreate, TaskTagRead
 from src.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from src.schemas.task_dependency import TaskDependencyCreate, TaskDependencyRead
 from src.schemas.token import TokenRead
 from src.schemas.user import UserCreate, UserRead
 
@@ -12,6 +13,6 @@ __all__ = [
     "BoardCategoryCreate", "BoardCategoryRead", "BoardCategoryUpdate",
     "SyncChanges", "SyncedTask",
     "TagCreate", "TagRead", "TagUpdate", "TaskTagCreate", "TaskTagRead",
-    "TaskCreate", "TaskRead", "TaskUpdate",
+    "TaskCreate", "TaskRead", "TaskUpdate", "TaskDependencyCreate", "TaskDependencyRead",
     "UserCreate", "UserRead", "LoginRequest", "TokenResponse", "TokenRead",
 ]

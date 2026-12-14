@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.schemas.board import BoardRead
 from src.schemas.board_category import BoardCategoryRead
@@ -8,6 +8,7 @@ from src.schemas.task import TaskRead
 
 class SyncedTask(TaskRead):
     tag_ids: list[int]
+    dependency_ids: list[int] = Field(default_factory=list)
 
 
 class SyncChanges(BaseModel):

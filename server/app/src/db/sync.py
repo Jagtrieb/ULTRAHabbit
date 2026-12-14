@@ -5,10 +5,10 @@ from typing import TypeVar
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from src.db.errors import SyncConflictError
-from src.models import Board, BoardCategory, Tag, Task, TaskTag, User
+from src.models import Board, BoardCategory, Tag, Task, TaskDependency, TaskTag, User
 from src.models.sync import SyncedRecord
 from src.schemas.board import BoardRead
 from src.schemas.board_category import BoardCategoryRead
@@ -83,6 +83,7 @@ def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncC
     tags = list_records(db, Tag, owner_id, since_usn=since_usn)
 
     tag_ids_by_task: dict[int, list[int]] = defaultdict(list)
+    dependency_ids_by_task: dict[int, list[int]] = defaultdict(list)
     if tasks:
         links = db.execute(
             select(TaskTag.task_id, TaskTag.tag_id)
@@ -97,12 +98,30 @@ def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncC
         for task_id, tag_id in links:
             tag_ids_by_task[task_id].append(tag_id)
 
+        prerequisite = aliased(Task)
+        dependencies = db.execute(
+            select(TaskDependency.task_id, TaskDependency.depends_on_id)
+            .join(Task, Task.id == TaskDependency.task_id)
+            .join(prerequisite, prerequisite.id == TaskDependency.depends_on_id)
+            .where(
+                Task.user_id == owner_id, Task.usn > since_usn, Task.deleted_at.is_(None),
+                prerequisite.user_id == owner_id, prerequisite.deleted_at.is_(None),
+            )
+            .order_by(TaskDependency.depends_on_id)
+        )
+        for task_id, depends_on_id in dependencies:
+            dependency_ids_by_task[task_id].append(depends_on_id)
+
     return SyncChanges(
         next_usn=cursor,
         boards=[BoardRead.model_validate(board) for board in boards],
         board_categories=[BoardCategoryRead.model_validate(category) for category in categories],
         tasks=[
-            SyncedTask(**TaskRead.model_validate(task).model_dump(), tag_ids=tag_ids_by_task[task.id])
+            SyncedTask(
+                **TaskRead.model_validate(task).model_dump(),
+                tag_ids=tag_ids_by_task[task.id],
+                dependency_ids=dependency_ids_by_task[task.id],
+            )
             for task in tasks
         ],
         tags=[TagRead.model_validate(tag) for tag in tags],
@@ -158,7 +177,22 @@ def soft_delete_records(
         validate_cursor(base_usn, current_usn(db, owner_id))
         if any(record.usn > base_usn for record in records):
             raise SyncConflictError("A record in the deletion has changed since the client's last sync")
+    deleted_task_ids = {record.id for record in records if isinstance(record, Task)}
+    dependent_tasks = []
+    if deleted_task_ids:
+        dependent_tasks = list(db.scalars(
+            select(Task)
+            .join(TaskDependency, TaskDependency.task_id == Task.id)
+            .where(
+                TaskDependency.depends_on_id.in_(deleted_task_ids),
+                Task.id.not_in(deleted_task_ids),
+                Task.user_id == owner_id,
+                Task.deleted_at.is_(None),
+            )
+            .distinct()
+            .order_by(Task.id)
+        ))
     deleted_at = datetime.now(timezone.utc)
     for record in records:
         record.deleted_at = deleted_at
-    version_records(db, owner_id, [*records, *affected])
+    version_records(db, owner_id, list(dict.fromkeys([*records, *affected, *dependent_tasks])))

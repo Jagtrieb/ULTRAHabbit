@@ -58,6 +58,39 @@ class SyncTests(unittest.TestCase):
             db.commit()
             return owner.id, other.id, board.id, task.id, tag.id
 
+    def test_task_dependencies_reject_cycles_and_sync_removals(self):
+        from src.db import task_dependencies
+
+        owner, other, _, child, _ = self.seed()
+        with self.open_session() as db:
+            category_id = tasks.get_task_by_id(db, child, owner_id=owner).category_id
+            parent = tasks.create_task(db, owner, TaskCreate(
+                client_id=uuid4(), category_id=category_id, title="Prerequisite", position=1,
+            )).id
+            third = tasks.create_task(db, owner, TaskCreate(
+                client_id=uuid4(), category_id=category_id, title="Third", position=2,
+            )).id
+            self.assertIsNone(task_dependencies.add_task_dependency(db, child, parent, owner_id=other))
+            with self.assertRaises(SyncConflictError):
+                task_dependencies.add_task_dependency(db, child, child, owner_id=owner)
+            baseline = sync.current_usn(db, owner)
+            first = task_dependencies.add_task_dependency(db, child, parent, owner_id=owner)
+            self.assertIs(task_dependencies.add_task_dependency(db, child, parent, owner_id=owner), first)
+            task_dependencies.add_task_dependency(db, parent, third, owner_id=owner)
+            with self.assertRaises(SyncConflictError):
+                task_dependencies.add_task_dependency(db, third, child, owner_id=owner)
+            self.assertEqual(task_dependencies.list_task_dependencies(db, child, owner_id=owner), [parent])
+            delta = sync.get_sync_changes(db, owner, since_usn=baseline)
+            self.assertEqual(delta.next_usn, baseline + 2)
+            self.assertEqual(delta.tasks[0].dependency_ids, [parent])
+            self.assertTrue(task_dependencies.delete_task_dependency(db, parent, third, owner_id=owner))
+            self.assertFalse(task_dependencies.delete_task_dependency(db, parent, third, owner_id=owner))
+            baseline = sync.current_usn(db, owner)
+            tasks.delete_task(db, parent, owner_id=owner)
+            changed = {task.id: task for task in sync.get_sync_changes(db, owner, since_usn=baseline).tasks}
+            self.assertEqual(changed[child].dependency_ids, [])
+            self.assertIsNotNone(changed[parent].deleted_at)
+
     def test_pull_includes_tag_changes_deletions_and_only_owners_data(self):
         owner, other, board_id, task_id, tag_id = self.seed()
         with self.open_session() as db:
