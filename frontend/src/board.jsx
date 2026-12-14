@@ -94,16 +94,14 @@ export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onC
         <button className="add" type="button" onClick={() => onCreate(stage.id)}>+ Добавить статью</button>
       </section>;
     })}
-    {stages.length === 0 && <p className="muted">На доске пока нет этапов.</p>}
+    {stages.length === 0 && <p className="muted">Добавьте этап в меню «Управление», чтобы создать статью.</p>}
     </div>
   </>;
 }
 
-export function Admin({ view, stages, shareOnly, onClose, mutate }) {
+export function Admin({ view, stages, onClose, mutate }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [link, setLink] = useState('');
-  const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(null);
 
   async function run(action) {
@@ -128,7 +126,7 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
       : next === undefined ? previous + 1
         : previous / 2 + next / 2;
     const updatePosition = (item, value) =>
-      mutate(`/stages/${item.id}`, 'PATCH', { position: value }, { expected_usn: item.usn });
+      mutate(`/category/${item.id}`, 'PATCH', { position: value }, { expected_usn: item.usn });
 
     run(async () => {
       if (Number.isFinite(position) && position > (previous ?? -Infinity) && position < (next ?? Infinity)) {
@@ -144,13 +142,12 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
     });
   }
 
-  return <Modal title={shareOnly ? "Поделиться доской" : "Управление доской"} onClose={() => !busy && onClose()}>
+  return <Modal title="Управление доской" onClose={() => !busy && onClose()}>
     <div className="fields">
-      {!shareOnly && <>
       <form className="field-row" onSubmit={(event) => {
         event.preventDefault();
         const name = new FormData(event.currentTarget).get('name').trim();
-        if (name) run(() => mutate('', 'PATCH', { name }, { expected_usn: view.board.usn }));
+        if (name) run(() => mutate(`/board/${view.board.id}`, 'PATCH', { name }, { expected_usn: view.board.usn }));
       }}>
         <label>Название доски<input name="name" defaultValue={view.board.name} maxLength={200} required /></label>
         <button disabled={busy}>Сохранить</button>
@@ -161,7 +158,7 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
           const name = fields.get('name').trim();
-          if (name) run(() => mutate(`/stages/${stage.id}`, 'PATCH', { name },
+          if (name) run(() => mutate(`/category/${stage.id}`, 'PATCH', { name },
             { expected_usn: stage.usn }));
         }}>
           <label>Название<input key={stage.name} name="name" defaultValue={stage.name} required maxLength={100} /></label>
@@ -174,8 +171,10 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
           <button type="submit" disabled={busy}>Сохранить</button>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             if (confirming !== stage.id) { setConfirming(stage.id); return; }
-            run(() => mutate(`/stages/${stage.id}`, 'DELETE', undefined,
-              { base_usn: view.next_usn, expected_usn: stage.usn }));
+            const baseUsn = view.tasks.reduce((latest, task) =>
+              task.category_id === stage.id ? Math.max(latest, task.usn) : latest, stage.usn);
+            run(() => mutate(`/category/${stage.id}`, 'DELETE', undefined,
+              { base_usn: baseUsn, expected_usn: stage.usn }));
           }}>{confirming === stage.id ? 'Удалить этап и статьи' : 'Удалить'}</button>
         </form>)}
         <form className="field-row" onSubmit={(event) => {
@@ -184,35 +183,13 @@ export function Admin({ view, stages, shareOnly, onClose, mutate }) {
           const name = new FormData(form).get('name').trim();
           if (name) run(async () => {
             const position = stages.length ? Math.max(...stages.map((stage) => stage.position)) + 1 : 0;
-            await mutate('/stages', 'POST', { name, position, board_id: view.board.id, client_id: crypto.randomUUID() });
+            await mutate('/category', 'POST', { name, position, board_id: view.board.id, client_id: crypto.randomUUID() });
             form.reset();
           });
         }}>
           <label>Новый этап<input name="name" required maxLength={100} /></label>
           <button disabled={busy}>Добавить</button>
         </form>
-      </section>
-      </>}
-      <section className="settings-section">
-        <h3>Совместный доступ</h3>
-        <p className="muted">По ссылке коллеги с аккаунтом могут редактировать статьи на этой доске.</p>
-        <div className="actions">
-          <button disabled={busy} onClick={() => run(async () => {
-            const { token } = await mutate('/share', 'POST');
-            setCopied(false);
-            setLink(`${location.origin}${location.pathname}#share/${view.board.id}/${token}`);
-          })}>{view.sharing ? 'Заменить ссылку' : 'Создать ссылку'}</button>
-          {view.sharing && <button disabled={busy} className="danger" onClick={() => run(async () => {
-            await mutate('/share', 'DELETE');
-            setLink('');
-          })}>Отозвать ссылку</button>}
-        </div>
-        {link && <label>Ссылка для редактирования<div className="field-row">
-          <input readOnly value={link} onFocus={(event) => event.target.select()} />
-          <button type="button" onClick={() => run(async () => { await navigator.clipboard.writeText(link); setCopied(true); })}>
-            {copied ? 'Скопировано' : 'Копировать'}
-          </button>
-        </div></label>}
       </section>
       <Notice>{error}</Notice>
     </div>

@@ -5,7 +5,7 @@ export function Notice({ children }) {
   return children ? <p className="notice" role="alert">{children}</p> : null;
 }
 
-export function Auth({ invited, onLogin }) {
+export function Auth({ onLogin }) {
   const [registering, setRegistering] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,10 +20,10 @@ export function Auth({ invited, onLogin }) {
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
         await request('/auth/register', { method: 'POST', body: { ...data, timezone } });
       }
-      const result = await request('/auth/login', {
+      await request('/auth/login', {
         method: 'POST', body: { email: data.email, password: data.password, device_name: 'ULTRApublisher Web' },
       });
-      onLogin(result.token);
+      await onLogin();
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -35,7 +35,6 @@ export function Auth({ invited, onLogin }) {
     <form className="surface auth" onSubmit={submit}>
       <a className="brand" href="/">ULTRApublisher</a>
       <h1>{registering ? 'Создать аккаунт' : 'Войти в аккаунт'}</h1>
-      {invited && <p className="muted">Войдите, чтобы редактировать статьи на доске по приглашению.</p>}
       {registering && <label>Имя<input name="username" required minLength={3} maxLength={50} autoComplete="username" /></label>}
       <label>Эл. почта<input type="email" name="email" required autoComplete="email" /></label>
       <label>Пароль<input type="password" name="password" required minLength={registering ? 8 : 1}
