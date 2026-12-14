@@ -156,7 +156,7 @@ function Workspace({ token, invite, onLogout }) {
             <button className="primary" onClick={() => setModal({ type: 'share' })}>Поделиться</button>
           </div>}
         </div>
-        <Board view={view} stages={stages} busy={busy} onMove={move}
+        <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move}
           onEdit={(article) => setModal({ type: 'article', article })}
           onCreate={(stageId) => setModal({ type: 'article', stageId, clientId: crypto.randomUUID() })} />
       </>}

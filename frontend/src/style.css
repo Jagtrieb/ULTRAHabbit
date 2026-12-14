@@ -62,6 +62,12 @@ textarea { resize: vertical; }
 .lane-header h2, .card { overflow-wrap: anywhere; }
 .lane-header span { font-size: .8rem; color: var(--muted); }
 .cards { display: grid; gap: .55rem; }
+.board-search { width: min(100%, 33rem); margin-bottom: 1rem; }
+.lane-filters { margin: 0 .15rem .65rem; }
+.lane-filters summary { color: var(--accent); cursor: pointer; font-size: .85rem; font-weight: 600; }
+.filter-fields { display: grid; gap: .55rem; margin-top: .65rem; padding: .65rem; background: var(--white); border-radius: 9px; }
+.filter-fields input { min-width: 0; }
+.filter-empty { padding: .4rem; font-size: .85rem; }
 .card { display: grid; gap: .5rem; width: 100%; padding: .78rem; text-align: left; box-shadow: 0 1px 2px #2522380e; }
 .card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: .85rem; font-weight: 400; }
 .card time { justify-self: start; color: var(--accent); background: var(--accent-light); padding: .27rem .5rem; border-radius: 6px; font-size: .78rem; }

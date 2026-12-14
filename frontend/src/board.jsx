@@ -1,15 +1,43 @@
 import React, { useState } from 'react';
 import { Modal, Notice } from './forms.jsx';
 import { arrangeArticles } from './ordering.js';
+import { filterArticles, searchArticlesStub } from './articleFilters.js';
 
 const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
+const emptyFilters = { tag: '', priority: '', from: '', to: '' };
 
 export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
-  return <div className="lanes">
+  const [query, setQuery] = useState('');
+  const [filtersByStage, setFiltersByStage] = useState({});
+  const matches = searchArticlesStub(view.tasks, query);
+  const tagNames = new Map((view.tags ?? []).map((tag) => [String(tag.id), tag.name]));
+
+  function setFilters(stageId, value) {
+    setFiltersByStage((previous) => ({ ...previous, [stageId]: value }));
+  }
+
+  return <>
+    <form className="field-row board-search" role="search" onSubmit={(event) => {
+      event.preventDefault();
+      setQuery(new FormData(event.currentTarget).get('query').trim());
+    }} onReset={() => setQuery('')}>
+      <label>Поиск по доске<input type="search" name="query" placeholder="Название или описание" /></label>
+      <button>Найти</button>
+      {query && <button type="reset" className="quiet">Сбросить</button>}
+    </form>
+    <div className="lanes">
     {stages.map((stage) => {
-      const articles = arrangeArticles(view.tasks.filter((article) => article.category_id === stage.id));
+      const stageArticles = view.tasks.filter((article) => article.category_id === stage.id);
+      const filters = filtersByStage[stage.id] ?? emptyFilters;
+      const tagIds = [...new Set(stageArticles.flatMap((article) => article.tag_ids ?? []).map(String))];
+      const priorities = [...new Set(stageArticles.map((article) => article.priority).filter(Number.isFinite))]
+        .sort((a, b) => b - a);
+      const hasFilters = Object.values(filters).some(Boolean);
+      const articles = arrangeArticles(filterArticles(
+        matches.filter((article) => article.category_id === stage.id), filters,
+      ));
       return <section key={stage.id} className={over === stage.id ? 'lane over' : 'lane'} aria-label={stage.name}
         onDragOver={(event) => {
           if (dragged && dragged.category_id !== stage.id && !busy) {
@@ -25,6 +53,26 @@ export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
           setOver(null);
         }}>
         <header className="lane-header"><h2>{stage.name}</h2><span aria-label="Количество статей">{articles.length}</span></header>
+        <details className="lane-filters">
+          <summary>{hasFilters ? 'Фильтры включены' : 'Фильтры'}</summary>
+          <div className="filter-fields">
+            <label>Тег<select value={filters.tag} onChange={(event) => setFilters(stage.id, { ...filters, tag: event.target.value })}>
+              <option value="">Все теги</option>
+              {filters.tag && !tagIds.includes(filters.tag) && <option value={filters.tag}>{tagNames.get(filters.tag) ?? `Тег #${filters.tag}`}</option>}
+              {tagIds.map((id) => <option key={id} value={id}>{tagNames.get(id) ?? `Тег #${id}`}</option>)}
+            </select></label>
+            <label>Приоритет<select value={filters.priority} onChange={(event) => setFilters(stage.id, { ...filters, priority: event.target.value })}>
+              <option value="">Любой приоритет</option>
+              {filters.priority && !priorities.includes(Number(filters.priority)) && <option>{filters.priority}</option>}
+              {priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+            </select></label>
+            <label>Создана с<input type="date" value={filters.from} max={filters.to || undefined}
+              onChange={(event) => setFilters(stage.id, { ...filters, from: event.target.value })} /></label>
+            <label>Создана по<input type="date" value={filters.to} min={filters.from || undefined}
+              onChange={(event) => setFilters(stage.id, { ...filters, to: event.target.value })} /></label>
+            {hasFilters && <button className="quiet" onClick={() => setFilters(stage.id, emptyFilters)}>Сбросить фильтры</button>}
+          </div>
+        </details>
         <div className="cards">
           {articles.map((article) => <button key={article.id} className="card" type="button" draggable={!busy}
             onDragStart={(event) => {
@@ -38,12 +86,14 @@ export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
             {article.description && <span className="card-description">{article.description}</span>}
             {article.deadline && <time dateTime={article.deadline}>{formatDate.format(new Date(article.deadline))}</time>}
           </button>)}
+          {!articles.length && (hasFilters || query) && <p className="muted filter-empty">Ничего не найдено</p>}
         </div>
         <button className="add" type="button" onClick={() => onCreate(stage.id)}>+ Добавить статью</button>
       </section>;
     })}
     {stages.length === 0 && <p className="muted">На доске пока нет этапов.</p>}
-  </div>;
+    </div>
+  </>;
 }
 
 export function Admin({ view, stages, shareOnly, onClose, mutate }) {
