@@ -26,6 +26,37 @@ def list_boards_by_user_id(
     return list_records(db, Board, owner_id, since_usn=since_usn)
 
 
+def list_categories_by_board_id(
+    db: Session, board_id: int, *, owner_id: int
+) -> list[BoardCategory]:
+    return list(db.scalars(
+        select(BoardCategory).where(
+            BoardCategory.board_id == board_id,
+            BoardCategory.user_id == owner_id,
+            BoardCategory.deleted_at.is_(None),
+        )
+        .order_by(BoardCategory.id)
+        .execution_options(populate_existing=True)
+    ))
+
+
+def list_tasks_by_board_id(
+    db: Session, board_id: int, *, owner_id: int
+) -> list[Task]:
+    return list(db.scalars(
+        select(Task).join(BoardCategory, Task.category_id == BoardCategory.id)
+        .where(
+            BoardCategory.board_id == board_id,
+            BoardCategory.user_id == owner_id,
+            BoardCategory.deleted_at.is_(None),
+            Task.user_id == owner_id,
+            Task.deleted_at.is_(None),
+        )
+        .order_by(Task.id)
+        .execution_options(populate_existing=True)
+    ))
+
+
 def update_board(
     db: Session, board_id: int, data: BoardUpdate, *, owner_id: int, expected_usn: int | None = None
 ) -> Board | None:
@@ -48,15 +79,7 @@ def delete_board(
     if base_usn is None:
         raise SyncConflictError("Cascade deletion requires the client sync cursor (base_usn)")
     require_version(board, expected_usn)
-    categories = list(db.scalars(
-        select(BoardCategory).where(
-            BoardCategory.board_id == board.id,
-            BoardCategory.user_id == owner_id,
-            BoardCategory.deleted_at.is_(None),
-        )
-        .order_by(BoardCategory.id)
-        .execution_options(populate_existing=True)
-    ))
+    categories = list_categories_by_board_id(db, board.id, owner_id=owner_id)
     tasks = list(db.scalars(
         select(Task).join(BoardCategory, Task.category_id == BoardCategory.id)
         .where(BoardCategory.board_id == board.id, Task.user_id == owner_id, Task.deleted_at.is_(None))

@@ -26,14 +26,5 @@ export async function request(path, { body, method = 'GET', signal } = {}) {
 }
 
 export async function loadBoardData(id, signal) {
-  const options = { signal };
-  const [board, categories, tags] = await Promise.all([
-    request(`/board/${id}`, options),
-    request('/category', options),
-    request('/tag', options),
-  ]);
-  const boardCategories = categories.filter((category) => category.board_id === id);
-  const categoryIds = new Set(boardCategories.map((category) => category.id));
-  const tasks = await request('/task', options);
-  return { board, categories: boardCategories, tags, tasks: tasks.filter((task) => categoryIds.has(task.category_id)) };
+  return request(`/board/${id}/content`, { signal });
 }

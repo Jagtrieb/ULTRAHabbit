@@ -69,6 +69,35 @@ def list_records(
         statement = statement.where(model.usn > since_usn).order_by(model.usn, model.id)
     return list(db.scalars(statement.execution_options(populate_existing=True)))
 
+
+def build_synced_tasks(
+    db: Session, tasks: Sequence[Task], *, owner_id: int
+) -> list[SyncedTask]:
+    """Attach active tag IDs to the owner's tasks, preserving order and tombstones."""
+    task_ids = [task.id for task in tasks if task.deleted_at is None]
+    tag_ids_by_task: dict[int, list[int]] = defaultdict(list)
+    if task_ids:
+        links = db.execute(
+            select(TaskTag.task_id, TaskTag.tag_id)
+            .join(Task, Task.id == TaskTag.task_id)
+            .join(Tag, Tag.id == TaskTag.tag_id)
+            .where(
+                TaskTag.task_id.in_(task_ids),
+                Task.user_id == owner_id, Task.deleted_at.is_(None),
+                Tag.user_id == owner_id, Tag.deleted_at.is_(None),
+            )
+            .order_by(TaskTag.tag_id)
+        )
+        for task_id, tag_id in links:
+            tag_ids_by_task[task_id].append(tag_id)
+
+    result = []
+    for task in tasks:
+        fields = TaskRead.model_validate(task).model_dump()
+        result.append(SyncedTask(**fields, tag_ids=tag_ids_by_task[task.id]))
+    return result
+
+
 def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncChanges | None:
     """Read one account's delta and cursor. End the transaction to release the owner lock."""
     if not lock_owner(db, owner_id):
@@ -81,29 +110,11 @@ def get_sync_changes(db: Session, owner_id: int, *, since_usn: int = 0) -> SyncC
     tasks = list_records(db, Task, owner_id, since_usn=since_usn)
     tags = list_records(db, Tag, owner_id, since_usn=since_usn)
 
-    tag_ids_by_task: dict[int, list[int]] = defaultdict(list)
-    if tasks:
-        links = db.execute(
-            select(TaskTag.task_id, TaskTag.tag_id)
-            .join(Task, Task.id == TaskTag.task_id)
-            .join(Tag, Tag.id == TaskTag.tag_id)
-            .where(
-                Task.user_id == owner_id, Task.usn > since_usn, Task.deleted_at.is_(None),
-                Tag.user_id == owner_id, Tag.deleted_at.is_(None),
-            )
-            .order_by(TaskTag.tag_id)
-        )
-        for task_id, tag_id in links:
-            tag_ids_by_task[task_id].append(tag_id)
-
     return SyncChanges(
         next_usn=cursor,
         boards=[BoardRead.model_validate(board) for board in boards],
         board_categories=[BoardCategoryRead.model_validate(category) for category in categories],
-        tasks=[
-            SyncedTask(**TaskRead.model_validate(task).model_dump(), tag_ids=tag_ids_by_task[task.id])
-            for task in tasks
-        ],
+        tasks=build_synced_tasks(db, tasks, owner_id=owner_id),
         tags=[TagRead.model_validate(tag) for tag in tags],
     )
 
