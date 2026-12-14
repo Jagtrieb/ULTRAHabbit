@@ -6,12 +6,13 @@ import { filterArticles, searchArticlesStub } from './articleFilters.js';
 const formatDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
 const emptyFilters = { tag: '', priority: '', from: '', to: '' };
 
-export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
+export function Board({ view, stages, childrenByTask, hiddenTaskIds, onEdit, onCreate, onMove, busy }) {
   const [dragged, setDragged] = useState(null);
   const [over, setOver] = useState(null);
   const [query, setQuery] = useState('');
   const [filtersByStage, setFiltersByStage] = useState({});
-  const matches = searchArticlesStub(view.tasks, query);
+  const topLevelTasks = view.tasks.filter((article) => !hiddenTaskIds.has(article.id));
+  const matches = searchArticlesStub(topLevelTasks, query);
   const tagNames = new Map((view.tags ?? []).map((tag) => [String(tag.id), tag.name]));
 
   function setFilters(stageId, value) {
@@ -29,7 +30,7 @@ export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
     </form>
     <div className="lanes">
     {stages.map((stage) => {
-      const stageArticles = view.tasks.filter((article) => article.category_id === stage.id);
+      const stageArticles = topLevelTasks.filter((article) => article.category_id === stage.id);
       const filters = filtersByStage[stage.id] ?? emptyFilters;
       const tagIds = [...new Set(stageArticles.flatMap((article) => article.tag_ids ?? []).map(String))];
       const priorities = [...new Set(stageArticles.map((article) => article.priority).filter(Number.isFinite))]
@@ -85,6 +86,8 @@ export function Board({ view, stages, onEdit, onCreate, onMove, busy }) {
             <strong>{article.title}</strong>
             {article.description && <span className="card-description">{article.description}</span>}
             {article.deadline && <time dateTime={article.deadline}>{formatDate.format(new Date(article.deadline))}</time>}
+            {(childrenByTask.get(article.id) ?? []).map((child) =>
+              <span className="card-subtask" key={child.id}>{child.title}</span>)}
           </button>)}
           {!articles.length && (hasFilters || query) && <p className="muted filter-empty">Ничего не найдено</p>}
         </div>

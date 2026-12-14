@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { request } from './api.js';
 import { Admin, Board } from './board.jsx';
 import { ArticleForm, Auth, Modal, Notice } from './forms.jsx';
+import { appendSubtask, groupSubtasks, readSubtasks } from './subtasks.js';
 import './style.css';
 
 const sessionKey = 'ultrapunlisher-token';
@@ -50,10 +51,15 @@ function Workspace({ token, invite, onLogout }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(null);
+  const [localSubtasks, setLocalSubtasks] = useState({});
   const [busy, setBusy] = useState(false);
   const viewId = invite?.id ?? selection;
   const share = invite?.share;
   const loadSequence = useRef(0);
+
+  useEffect(() => {
+    setLocalSubtasks(profile?.id && viewId ? readSubtasks(profile.id, viewId) : {});
+  }, [profile?.id, viewId]);
 
   function handleError(failure) {
     if (failure.status === 401) onLogout();
@@ -132,6 +138,7 @@ function Workspace({ token, invite, onLogout }) {
   }
 
   const stages = view ? [...view.categories].sort((a, b) => a.position - b.position || a.id - b.id) : [];
+  const { childrenByTask, hiddenTaskIds } = groupSubtasks(view?.tasks ?? [], localSubtasks);
   return <>
     <header className="topbar">
       <a className="brand" href="/">ULTRApublisher</a>
@@ -157,6 +164,7 @@ function Workspace({ token, invite, onLogout }) {
           </div>}
         </div>
         <Board key={view.board.id} view={view} stages={stages} busy={busy} onMove={move}
+          childrenByTask={childrenByTask} hiddenTaskIds={hiddenTaskIds}
           onEdit={(article) => setModal({ type: 'article', article })}
           onCreate={(stageId) => setModal({ type: 'article', stageId, clientId: crypto.randomUUID() })} />
       </>}
@@ -173,7 +181,15 @@ function Workspace({ token, invite, onLogout }) {
     }} />}
     {['admin', 'share'].includes(modal?.type) && view?.can_manage &&
       <Admin view={view} stages={stages} shareOnly={modal.type === 'share'} mutate={mutate} onClose={() => setModal(null)} />}
-    {modal?.type === 'article' && view && <ArticleForm article={modal.article} stageId={modal.stageId} stages={stages}
+    {modal?.type === 'article' && view && <ArticleForm key={modal.article?.id ?? modal.clientId}
+      article={modal.article} stageId={modal.stageId} stages={stages}
+      subtasks={childrenByTask.get(modal.article?.id)}
+      onOpenSubtask={(article) => setModal({ type: 'article', article })}
+      onAddSubtask={profile?.id && modal.article ? (title) => {
+        const id = modal.article.id;
+        const children = appendSubtask(profile.id, view.board.id, id, title);
+        setLocalSubtasks((previous) => ({ ...previous, [id]: children }));
+      } : undefined}
       onClose={() => setModal(null)}
       onSave={(body) => modal.article
         ? mutate(`/tasks/${modal.article.id}`, 'PATCH', body, { expected_usn: modal.article.usn })

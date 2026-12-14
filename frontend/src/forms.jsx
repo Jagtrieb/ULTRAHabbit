@@ -68,10 +68,11 @@ function localDateTime(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function ArticleForm({ article, stageId, stages, onClose, onSave, onDelete }) {
+export function ArticleForm({ article, stageId, stages, subtasks = [], onAddSubtask, onOpenSubtask, onClose, onSave, onDelete }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [subtaskError, setSubtaskError] = useState('');
   async function run(action) {
     setError('');
     setBusy(true);
@@ -116,5 +117,35 @@ export function ArticleForm({ article, stageId, stages, onClose, onSave, onDelet
         <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить'}</button>
       </div>
     </form>
+    {article && <section className="settings-section subtasks">
+      <h3>Подзадачи</h3>
+      {subtasks.length > 0 && <ul>
+        {subtasks.map((child) => <li key={child.id}>
+          {typeof child.id === 'number'
+            ? <button type="button" className="quiet" onClick={() => onOpenSubtask(child)}>{child.title}</button>
+            : child.title}
+        </li>)}
+      </ul>}
+      {onAddSubtask && <>
+      <p className="muted">Новые подзадачи сохраняются в этом браузере.</p>
+      <form className="field-row" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const title = new FormData(form).get('subtask').trim();
+        if (!title) return;
+        try {
+          onAddSubtask(title);
+          setSubtaskError('');
+          form.reset();
+        } catch {
+          setSubtaskError('Не удалось сохранить подзадачу в этом браузере.');
+        }
+      }}>
+        <label>Новая подзадача<input name="subtask" required maxLength={200} /></label>
+        <button type="submit" disabled={busy}>Добавить</button>
+      </form>
+      </>}
+      <Notice>{subtaskError}</Notice>
+    </section>}
   </Modal>;
 }
